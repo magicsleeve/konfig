@@ -167,6 +167,10 @@ final class KonfigSpecs {
         if (methodConfiguration != null && !methodConfiguration.basePackage().isBlank()) {
             return methodConfiguration.basePackage().trim();
         }
+        return basePackage(specClass);
+    }
+
+    static String basePackage(Class<?> specClass) {
         Konfig.Configuration classConfiguration = specClass.getAnnotation(Konfig.Configuration.class);
         if (classConfiguration != null && !classConfiguration.basePackage().isBlank()) {
             return classConfiguration.basePackage().trim();

@@ -181,8 +181,28 @@ class KonfigProcessorTest {
                 """);
 
         assertEquals(0, result.exitCode(), result.output());
-        String accessor = Files.readString(tempDir.resolve("app-classes/fixture/konfig/Spec.java"));
+        String accessor = Files.readString(tempDir.resolve("app-classes/fixture/models/Spec.java"));
         assertTrue(accessor.contains("Konfig.ValueObject<fixture.models.AppConfig> appConfig()"));
+        assertTrue(Files.exists(tempDir.resolve("app-classes/fixture/models/Spec.class")));
+        assertTrue(Files.exists(tempDir.resolve("app-classes/fixture/models/AppConfig.class")));
+    }
+
+    @Test
+    void keepsAccessorInClassLevelPackageWhenOnlyMethodDeclaresBasePackage() throws Exception {
+        CompilationResult result = processSpec("""
+                package fixture;
+                import io.github.emuggie.konfig.Konfig;
+                @Konfig.Configuration
+                public class Spec {
+                    @Konfig.Configuration(basePackage = "fixture.models")
+                    public Konfig.ValueObject<?> appConfig() {
+                        return Konfig.ValueObject.builder().template("templates/lookup.yaml").build();
+                    }
+                }
+                """);
+
+        assertEquals(0, result.exitCode(), result.output());
+        assertTrue(Files.exists(tempDir.resolve("app-classes/fixture/konfig/Spec.class")));
         assertTrue(Files.exists(tempDir.resolve("app-classes/fixture/models/AppConfig.class")));
     }
 

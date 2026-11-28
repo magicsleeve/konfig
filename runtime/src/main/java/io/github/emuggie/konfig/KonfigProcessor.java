@@ -137,7 +137,7 @@ public final class KonfigProcessor extends AbstractProcessor {
                             entry.declaredType() != null));
                 }
                 if (!accessorMethods.isEmpty()) {
-                    String accessorName = accessorName(specClass);
+                    String accessorName = checkPackageName(accessorName(specClass));
                     if (!generatedNames.add(accessorName)) {
                         throw new IllegalArgumentException("Duplicate generated configuration type: " + accessorName);
                     }
@@ -152,7 +152,7 @@ public final class KonfigProcessor extends AbstractProcessor {
         String binaryName = specPackage.isEmpty()
                 ? specClass.getName()
                 : specClass.getName().substring(specPackage.length() + 1);
-        String packageName = specPackage.isEmpty() ? "konfig" : specPackage + ".konfig";
+        String packageName = KonfigSpecs.basePackage(specClass);
         String simpleName = binaryName.replace("$", "");
         return packageName + "." + simpleName;
     }

@@ -96,7 +96,7 @@ AppConfig config = com.example.konfig.MySpec.appConfig()
 - 어노테이션 속성에는 템플릿 경로를 두지 않는다 — 모든 설정은 메서드가 반환하는 `Konfig.ValueObject` 객체에 담긴다
 - `basePackage`: 생성 record의 패키지. 기본값 `""`는 미지정을 뜻한다(어노테이션 속성은 `null`을 기본값으로 둘 수 없다)
   - 우선순위: 메서드 어노테이션의 `basePackage` → 클래스 어노테이션의 `basePackage` → Spec 패키지의 하위 `konfig` 패키지(기본 패키지 Spec은 `konfig`)
-  - 생성 접근자 위치는 `basePackage`와 무관하게 Spec의 하위 `konfig` 패키지다(2.4)
+  - 생성 접근자는 클래스 어노테이션의 `basePackage`를 따른다. 접근자는 Spec 클래스마다 하나라서 메서드별 `basePackage`는 생성 record에만 적용된다(2.4)
   - 결정: `ValueObject.Builder.targetPackage(...)`는 제거했다. 생성 클래스 위치는 Spec 선언의 관심사이고, 설정 정의(ValueObject)에 둘 이유가 없다
 - 클래스에 `@Konfig.Configuration`이 있으면 `Konfig.ValueObject`를 반환하는 모든 무인자 메서드를 대상으로 함
 - 메서드에 개별 `@Konfig.Configuration`이 있으면 그것만 대상으로 함
@@ -145,7 +145,7 @@ AppConfig overridden = com.example.konfig.AppSpec.appConfig().file("config/overr
 ```
 
 생성 접근자 규칙:
-- Spec의 하위 `konfig` 패키지에 Spec과 같은 이름의 접근자 클래스를 생성한다(`com.example.AppSpec` → `com.example.konfig.AppSpec`). 중첩 클래스는 바깥 클래스 이름을 이어 붙인다(`Outer.InnerSpec` → `OuterInnerSpec`)
+- 클래스 어노테이션의 `basePackage`(없으면 Spec의 하위 `konfig` 패키지)에 Spec과 같은 이름의 접근자 클래스를 생성한다(`com.example.AppSpec` → `com.example.konfig.AppSpec`). 중첩 클래스는 바깥 클래스 이름을 이어 붙인다(`Outer.InnerSpec` → `OuterInnerSpec`)
 - 인스턴스 Spec 메서드가 있으면 접근자에 `private static final Spec SPEC = new Spec()`를 생성한다. 접근자는 reflection 대신 `SPEC.method()`를 직접 호출해 IDE 참조 추적과 컴파일 타임 시그니처 검사를 지원한다
 - Spec 메서드마다 같은 이름의 `public static Konfig.ValueObject<T>` 메서드를 생성한다. `T`는 선언 타입 또는 생성 record
 - `java.lang.Object` 메서드와 이름이 겹치는 Spec 메서드(`toString` 등)는 빌드 오류

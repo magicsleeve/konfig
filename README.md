@@ -142,9 +142,9 @@ public class Application {
 
 ## 생성 접근자와 레지스트리
 
-생성 record는 기본적으로 Spec의 하위 `konfig` 패키지에 만들어집니다. 다른 패키지에 만들려면 `@Konfig.Configuration(basePackage = "com.example.model")`처럼 지정합니다. 메서드에 붙인 `basePackage`가 클래스에 붙인 값보다 우선합니다.
+생성 record와 접근자는 기본적으로 Spec의 하위 `konfig` 패키지에 만들어집니다. 다른 패키지에 만들려면 `@Konfig.Configuration(basePackage = "com.example.model")`처럼 지정합니다. 메서드에 붙인 `basePackage`는 그 메서드의 생성 record에만 적용되고 클래스에 붙인 값보다 우선합니다. 접근자는 Spec 클래스마다 하나이므로 클래스에 붙인 `basePackage`를 따릅니다.
 
-APT는 Spec의 하위 `konfig` 패키지에 같은 이름의 접근자 클래스를 생성합니다. 예를 들어 `com.example.AppSpec`에는 `com.example.konfig.AppSpec`이 생성됩니다. 중첩 Spec은 바깥 클래스 이름을 이어 붙입니다(`Outer.InnerSpec` → `OuterInnerSpec`). 접근자 메서드는 Spec 메서드와 같은 이름의 정적 메서드이며, 타깃 타입이 지정된 `Konfig.ValueObject<T>`를 반환합니다.
+APT는 이 패키지에 Spec과 같은 이름의 접근자 클래스를 생성합니다. 예를 들어 `com.example.AppSpec`에는 `com.example.konfig.AppSpec`이 생성됩니다. 중첩 Spec은 바깥 클래스 이름을 이어 붙입니다(`Outer.InnerSpec` → `OuterInnerSpec`). 접근자 메서드는 Spec 메서드와 같은 이름의 정적 메서드이며, 타깃 타입이 지정된 `Konfig.ValueObject<T>`를 반환합니다.
 
 ```java
 package com.example.konfig;
