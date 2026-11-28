@@ -26,6 +26,5 @@ application {
 }
 
 tasks.named<JavaExec>("run") {
-    environment("SERVER_HOST", "from-environment")
     environment("SERVER_PORT", "9090")
 }

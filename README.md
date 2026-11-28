@@ -142,6 +142,8 @@ public class Application {
 
 ## 생성 접근자와 레지스트리
 
+생성 record는 기본적으로 Spec의 하위 `konfig` 패키지에 만들어집니다. 다른 패키지에 만들려면 `@Konfig.Configuration(basePackage = "com.example.model")`처럼 지정합니다. 메서드에 붙인 `basePackage`가 클래스에 붙인 값보다 우선합니다.
+
 APT는 Spec의 하위 `konfig` 패키지에 같은 이름의 접근자 클래스를 생성합니다. 예를 들어 `com.example.AppSpec`에는 `com.example.konfig.AppSpec`이 생성됩니다. 중첩 Spec은 바깥 클래스 이름을 이어 붙입니다(`Outer.InnerSpec` → `OuterInnerSpec`). 접근자 메서드는 Spec 메서드와 같은 이름의 정적 메서드이며, 타깃 타입이 지정된 `Konfig.ValueObject<T>`를 반환합니다.
 
 ```java
@@ -168,9 +170,34 @@ public final class AppSpec {
 
 접근자가 반환하는 `ValueObject`는 불변입니다. `.file(...)`, `.resource(...)`, `.env()`는 소스를 추가한 복사본을 반환하고, `.build()`는 값을 적용한 뒤 Jakarta Bean Validation을 실행해 설정 객체를 반환합니다.
 
-템플릿은 키별 타입과 선언된 입력 포맷을 계약으로 관리합니다. JSON 템플릿에 선언된 키의 값은 JSON source에서 와야 하며, 같은 키의 YAML 값은 타입과 내용이 맞더라도 `.build()`에서 거부됩니다. 여러 템플릿에서 같은 키를 선언하면 해당 키는 각 선언 포맷의 source를 받을 수 있습니다. 키가 없거나 값 타입이 맞지 않는 경우도 예외가 발생합니다.
+템플릿은 앱 설정의 계약입니다. 앱이 읽는 모든 키는 필수 여부와 관계없이 템플릿에 선언되어야 하며, 환경 변수만 읽는 설정도 `.env` 템플릿을 지정해야 합니다. 템플릿은 키별 타입과 선언된 입력 포맷도 정합니다. JSON 템플릿에 선언된 키의 값은 JSON source에서 와야 하며, 같은 키의 YAML 값은 타입과 내용이 맞더라도 `.build()`에서 거부됩니다. 키가 없거나 값 타입이 맞지 않는 경우도 예외가 발생합니다.
 
-여러 템플릿에 같은 키 경로가 선언되면 annotation processor가 중복 키와 템플릿 경로를 컴파일 경고로 알립니다. 중복 정의는 허용되며 scalar 타입 정보는 뒤에 지정한 템플릿을 따릅니다.
+키 어노테이션이 없는 필드의 키는 전체 템플릿 중 한 곳에만 선언해야 합니다. 템플릿 파일만 보고 값이 어디서 오는지 알 수 있게 하기 위해서입니다. 같은 값 키가 여러 템플릿에 있으면 annotation processor와 런타임 등록 시 오류가 발생합니다. 객체 키는 하위 키가 겹치지 않으면 여러 템플릿에 나눠 선언할 수 있으며 하나의 객체로 합쳐집니다. 같은 키를 한 템플릿은 객체로, 다른 템플릿은 값으로 선언하면 오류입니다.
+
+### 필드 키 어노테이션
+
+사용자 타입의 필드에 값을 받을 포맷과 키를 직접 지정할 수 있습니다.
+
+```java
+record AppConfig(
+        Server server,
+        @Konfig.Yaml(name = "legacy.port") int legacyPort,
+        @Konfig.SystemEnv(name = "DB_URL") String dbUrl) {
+}
+
+record Server(
+        String host,
+        @Konfig.Json(name = "listen.port") int port,
+        @Konfig.Json(name = "admin.port", relative = false) int adminPort) {
+}
+```
+
+- 어노테이션: `@Konfig.Json`, `@Konfig.Yaml`, `@Konfig.Toml`, `@Konfig.Xml`, `@Konfig.Properties`, `@Konfig.SystemEnv`. 한 필드에는 하나만 붙일 수 있고, 값 필드에만 붙입니다.
+- 어노테이션 필드는 지정한 포맷의 source에서 지정한 키로만 값을 받습니다. 키는 같은 포맷의 템플릿에 선언되어 있어야 합니다.
+- `relative`(기본값 `true`)이면 필드를 담은 객체의 경로 기준, `false`이면 템플릿 루트 기준 경로입니다. 키에 `.`이 포함되면 남은 경로 전체를 하나의 키로 먼저 찾고, 없으면 첫 `.` 앞 세그먼트로 내려가 같은 규칙을 반복합니다.
+- `@Konfig.SystemEnv`는 환경 변수 이름을 그대로 사용하며 `env.prefix(...)`를 적용하지 않습니다. 이름은 `.env` 템플릿에 같은 이름으로 선언되어 있어야 합니다.
+- 어노테이션은 converter보다 우선합니다. 여러 필드를 같은 키에 묶을 수 있으며, 같은 키를 여러 템플릿에 선언한 경우에도 그 키에 묶인 필드가 모두 어노테이션을 가지면 허용됩니다.
+- 상위 객체 키는 템플릿에 없어도 됩니다. 컬렉션 원소 타입 안의 필드에는 아직 어노테이션을 쓸 수 없습니다.
 
 ## 설정 소스
 

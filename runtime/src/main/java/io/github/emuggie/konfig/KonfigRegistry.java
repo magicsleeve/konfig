@@ -37,7 +37,7 @@ final class KonfigRegistry {
         Objects.requireNonNull(methodName, "methodName");
         Objects.requireNonNull(targetClass, "targetClass");
         Objects.requireNonNull(valueObject, "valueObject");
-        verifyGeneratedSpecMethod(specClass, methodName);
+        Method method = verifyGeneratedSpecMethod(specClass, methodName);
 
         Map<String, Registration> specRegistrations = registrations.computeIfAbsent(
                 specClass, ignored -> new LinkedHashMap<>());
@@ -52,13 +52,10 @@ final class KonfigRegistry {
 
         if (checkCompatibility && !valueObject.templatePaths().isEmpty()) {
             TemplateCompatibilityChecker.verify(
-                    targetClass, valueObject.loadTemplateSchema(specClass.getClassLoader()));
+                    targetClass, valueObject.loadTemplateSchema(specClass.getClassLoader()), valueObject.engine());
         }
-        String defaultModelPackage = specClass.getPackageName().isEmpty()
-                ? "konfig"
-                : specClass.getPackageName() + ".konfig";
-        Registration registration = new Registration(
-                targetClass, valueObject.verifiedFor(targetClass, defaultModelPackage));
+        String modelClassName = KonfigSpecs.modelClassName(specClass, method, valueObject);
+        Registration registration = new Registration(targetClass, valueObject.verifiedFor(targetClass, modelClassName));
         specRegistrations.put(methodName, registration);
         return registration;
     }
@@ -78,7 +75,7 @@ final class KonfigRegistry {
         return verified;
     }
 
-    private static void verifyGeneratedSpecMethod(Class<?> specClass, String methodName)
+    private static Method verifyGeneratedSpecMethod(Class<?> specClass, String methodName)
             throws ReflectiveOperationException {
         if (!KonfigSpecs.isSpecClass(specClass)) {
             throw new IllegalArgumentException(specClass.getName() + " is not annotated with @Konfig.Configuration");
@@ -90,6 +87,7 @@ final class KonfigRegistry {
             throw new IllegalArgumentException(
                     specClass.getName() + "#" + methodName + " is not a Konfig configuration method");
         }
+        return method;
     }
 
     private static Registration verify(KonfigSpecs.Entry entry) throws IOException {
@@ -102,9 +100,12 @@ final class KonfigRegistry {
         }
         if (entry.declaredType() != null && !entry.data().templatePaths().isEmpty()) {
             TemplateCompatibilityChecker.verify(
-                    targetClass, entry.data().loadTemplateSchema(entry.specClass().getClassLoader()));
+                    targetClass,
+                    entry.data().loadTemplateSchema(entry.specClass().getClassLoader()),
+                    entry.data().engine());
         }
-        return new Registration(targetClass, entry.data().verifiedFor(targetClass));
+        return new Registration(targetClass, entry.data().verifiedFor(
+                targetClass, entry.declaredType() == null ? entry.targetClassName() : null));
     }
 
     private static String describe(KonfigSpecs.Entry entry) {

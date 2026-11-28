@@ -31,7 +31,7 @@ class KonfigProcessorTest {
         Path extraTemplate = templates.resolve("extra.yaml");
         Files.writeString(extraTemplate, """
                 server:
-                  host: localhost
+                  tls: true
                 servers:
                   - name: primary
                 """);
@@ -72,7 +72,7 @@ class KonfigProcessorTest {
         Files.writeString(appSource, """
                 package fixture;
                 class Application {
-                    AppConfig config() throws Exception {
+                    fixture.konfig.AppConfig config() throws Exception {
                         return fixture.konfig.Spec.appConfig().build();
                     }
                 }
@@ -98,7 +98,7 @@ class KonfigProcessorTest {
                 appSource.toString()));
 
         assertEquals(0, appResult);
-        Path generatedSource = generatedOutput.resolve("fixture/AppConfig.java");
+        Path generatedSource = generatedOutput.resolve("fixture/konfig/AppConfig.java");
         assertTrue(Files.exists(generatedSource));
         String generated = Files.readString(generatedSource);
         assertTrue(generated.contains("java.lang.String serviceName"));
@@ -108,8 +108,9 @@ class KonfigProcessorTest {
         assertTrue(generated.contains("public record Server("));
         assertTrue(Files.exists(appOutput.resolve("fixture/Application.class")));
         String accessor = Files.readString(generatedOutput.resolve("fixture/konfig/Spec.java"));
-        assertTrue(accessor.contains("Konfig.ValueObject<fixture.AppConfig> appConfig()"));
-        assertTrue(accessor.contains("Konfig.valueObject(fixture.Spec.class, \"appConfig\", fixture.AppConfig.class)"));
+        assertTrue(accessor.contains("Konfig.ValueObject<fixture.konfig.AppConfig> appConfig()"));
+        assertTrue(accessor.contains("Konfig.valueObject(fixture.Spec.class, \"appConfig\", fixture.konfig.AppConfig.class, "
+                + "SPEC.appConfig(), false)"));
     }
 
     @Test
@@ -147,6 +148,44 @@ class KonfigProcessorTest {
         assertTrue(result.output().contains("must declare at least one template"));
     }
 
+    @Test
+    void rejectsDuplicateTemplateKeysForGeneratedTypes() throws Exception {
+        CompilationResult result = processSpec("""
+                package fixture;
+                import io.github.emuggie.konfig.Konfig;
+                @Konfig.Configuration
+                public class Spec {
+                    public Konfig.ValueObject<?> appConfig() {
+                        Konfig.ValueObject.Builder<?> builder = Konfig.ValueObject.builder();
+                        builder.templates("templates/format/server.json", "templates/format/server.yaml");
+                        return builder.build();
+                    }
+                }
+                """);
+
+        assertNotEquals(0, result.exitCode());
+        assertTrue(result.output().contains("Key 'server.host' is declared in multiple templates"));
+    }
+
+    @Test
+    void generatesRecordsInConfiguredBasePackage() throws Exception {
+        CompilationResult result = processSpec("""
+                package fixture;
+                import io.github.emuggie.konfig.Konfig;
+                @Konfig.Configuration(basePackage = "fixture.models")
+                public class Spec {
+                    public Konfig.ValueObject<?> appConfig() {
+                        return Konfig.ValueObject.builder().template("templates/lookup.yaml").build();
+                    }
+                }
+                """);
+
+        assertEquals(0, result.exitCode(), result.output());
+        String accessor = Files.readString(tempDir.resolve("app-classes/fixture/konfig/Spec.java"));
+        assertTrue(accessor.contains("Konfig.ValueObject<fixture.models.AppConfig> appConfig()"));
+        assertTrue(Files.exists(tempDir.resolve("app-classes/fixture/models/AppConfig.class")));
+    }
+
     private CompilationResult processSpec(String specSourceText) throws Exception {
         Path specSource = tempDir.resolve("spec-src/fixture/Spec.java");
         Files.createDirectories(specSource.getParent());
@@ -180,7 +219,7 @@ class KonfigProcessorTest {
                 "-processorpath",
                 classpath,
                 "-classpath",
-                classpath,
+                specOutput + File.pathSeparator + classpath,
                 "-Akonfig.specs.output=" + specOutput,
                 "-Akonfig.specs.classpath=" + specOutput + File.pathSeparator + classpath,
                 "-d",

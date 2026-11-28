@@ -8,31 +8,21 @@ import org.example.model.ServerConfig;
 public class ExampleSpec {
     public Konfig.ValueObject<?> generated() {
         return Konfig.ValueObject.builder()
-                .templates(
-                        "konfig/generated.yaml",
-                        "konfig/generated.json",
-                        "konfig/generated.toml",
-                        "konfig/generated.properties",
-                        "konfig/generated.xml")
+                .templates("konfig/generated.yaml", "konfig/generated.json")
                 .build();
     }
 
     public Konfig.ValueObject<ServerConfig> server() {
         return Konfig.ValueObject.builder(ServerConfig.class)
-                .templates(
-                        "konfig/server.yaml",
-                        "konfig/server.json",
-                        "konfig/server.toml",
-                        "konfig/server.properties",
-                        "konfig/server.xml",
-                        "konfig/server.env")
+                .templates("konfig/server.json", "konfig/server.env")
                 .build();
     }
 
+    @Konfig.Configuration(basePackage = "org.example.model.generated")
     public Konfig.ValueObject<Map<String, Object>> serverMap() {
         return Konfig.ValueObject.<Map<String, Object>>builder()
                 .className("ServerMapModel")
-                .templates("konfig/map.yaml", "konfig/map.json", "konfig/map.toml", "konfig/map.properties", "konfig/map.xml")
+                .templates("konfig/map.yaml", "konfig/map.toml")
                 .build();
     }
 }

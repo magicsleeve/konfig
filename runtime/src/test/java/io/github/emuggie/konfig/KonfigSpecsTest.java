@@ -1,5 +1,6 @@
 package io.github.emuggie.konfig;
 
+import io.github.emuggie.konfig.konfig.MethodNamedConfig;
 import io.github.emuggie.konfig.converter.CamelCasePropertyNameConverter;
 import io.github.emuggie.konfig.schema.KonfigCompatibilityException;
 import io.github.emuggie.konfig.schema.TemplateCollection;
@@ -131,6 +132,18 @@ class KonfigSpecsTest {
     }
 
     @Test
+    void resolvesGeneratedClassPackageFromConfigurationBasePackage() throws Exception {
+        List<KonfigSpecs.Entry> entries = KonfigSpecs.inspect(BasePackageSpec.class);
+        Map<String, String> targetClassNames = new java.util.LinkedHashMap<>();
+        entries.forEach(entry -> targetClassNames.put(entry.method().getName(), entry.targetClassName()));
+
+        assertEquals("com.example.models.ClassLevel", targetClassNames.get("classLevel"));
+        assertEquals("com.example.override.MethodLevel", targetClassNames.get("methodLevel"));
+        assertEquals("io.github.emuggie.konfig.konfig.DefaultPackage",
+                KonfigSpecs.inspect(DefaultPackageSpec.class).getFirst().targetClassName());
+    }
+
+    @Test
     void parsesPropertiesAndXmlTemplatesIntoSchema() throws Exception {
         Konfig.ValueObject<?> data = Konfig.ValueObject.builder()
                 .template("templates/schema/app.properties")
@@ -230,6 +243,27 @@ class KonfigSpecsTest {
         }
     }
 
+    @Konfig.Configuration(basePackage = "com.example.models")
+    static class BasePackageSpec {
+
+        Konfig.ValueObject<?> classLevel() {
+            return Konfig.ValueObject.builder().template("templates/lookup.yaml").build();
+        }
+
+        @Konfig.Configuration(basePackage = "com.example.override")
+        Konfig.ValueObject<?> methodLevel() {
+            return Konfig.ValueObject.builder().template("templates/lookup.yaml").build();
+        }
+    }
+
+    @Konfig.Configuration
+    static class DefaultPackageSpec {
+
+        Konfig.ValueObject<?> defaultPackage() {
+            return Konfig.ValueObject.builder().template("templates/lookup.yaml").build();
+        }
+    }
+
     @Konfig.Configuration
     static class LookupSpec {
 
@@ -246,6 +280,7 @@ class KonfigSpecsTest {
                     .build();
         }
 
+        @Konfig.Configuration(basePackage = "io.github.emuggie.konfig")
         Konfig.ValueObject<?> generatedTargetConfig() {
             return Konfig.ValueObject.builder()
                     .template("templates/lookup.yaml")
@@ -255,28 +290,28 @@ class KonfigSpecsTest {
         }
 
         @SuppressWarnings("rawtypes")
+        @Konfig.Configuration(basePackage = "io.github.emuggie.konfig")
         Konfig.ValueObject wildcardWithCustomName() {
             return Konfig.ValueObject.builder()
                     .template("templates/lookup.yaml")
-                    .targetPackage(LookupTargetConfig.class.getPackageName())
                     .className("KonfigSpecsTest$LookupTargetConfig")
                     .configure(b -> b.yaml.file(runtimeYaml))
                     .build();
         }
 
+        @Konfig.Configuration(basePackage = "io.github.emuggie.konfig")
         Konfig.ValueObject<Object> objectGeneric() {
             return Konfig.ValueObject.builder(Object.class)
                     .template("templates/lookup.yaml")
-                    .targetPackage(LookupTargetConfig.class.getPackageName())
                     .className("KonfigSpecsTest$LookupTargetConfig")
                     .configure(b -> b.yaml.file(runtimeYaml))
                     .build();
         }
 
+        @Konfig.Configuration(basePackage = "io.github.emuggie.konfig")
         Konfig.ValueObject<Map<String, Object>> mapGeneric() {
             return Konfig.ValueObject.<Map<String, Object>>builder()
                     .template("templates/lookup.yaml")
-                    .targetPackage(LookupTargetConfig.class.getPackageName())
                     .className("KonfigSpecsTest$LookupTargetConfig")
                     .configure(b -> b.yaml.file(runtimeYaml))
                     .build();
@@ -343,7 +378,4 @@ class KonfigSpecsTest {
 
     record LookupTargetConfig(String value) {
     }
-}
-
-record MethodNamedConfig(String value) {
 }

@@ -24,24 +24,26 @@ final class TemplateValueValidator {
         if (schema.root().fields().isEmpty()) {
             return;
         }
-        String[] segments = path.split("\\.");
-        TemplateNode node = schema.root();
-        StringBuilder canonicalPath = new StringBuilder();
-        for (String segment : segments) {
-            if (node instanceof TemplateObject object) {
-                node = object.fields().get(segment);
-                if (node == null) {
-                    throw invalid(path, sourceFormat, "key is not declared by the template");
-                }
-                appendPath(canonicalPath, segment);
-            } else if (node instanceof TemplateCollection collection && isIndex(segment)) {
-                node = collection.element();
-                appendPath(canonicalPath, "[]");
-            } else {
-                throw invalid(path, sourceFormat, "key does not match the template structure");
-            }
+        TemplatePath resolved = TemplatePath.resolve(schema.root(), path);
+        if (resolved == null) {
+            throw invalid(path, sourceFormat, "key is not declared by the template");
         }
-        validateValue(schema, node, value, path, canonicalPath.toString(), sourceFormat);
+        TemplatePath formatResolved = TemplatePath.resolve(schema.formatRoots().get(sourceFormat), path);
+        TemplateNode node = formatResolved == null ? resolved.node() : formatResolved.node();
+        validateValue(schema, node, value, path, resolved.canonicalPath(), sourceFormat);
+    }
+
+    static void validateEnvironment(TemplateSchema schema, String name, String value) {
+        if (schema.isEmpty()) {
+            return;
+        }
+        TemplateScalar scalar = schema.environmentVariables().get(name);
+        if (scalar == null) {
+            throw invalid(name, FieldKey.ENV, "environment variable is not declared by a .env template");
+        }
+        if (!matches(scalar.type(), value)) {
+            throw invalid(name, FieldKey.ENV, "expected " + scalar.type() + " but got " + valueType(value));
+        }
     }
 
     private static void validateValue(
@@ -85,13 +87,6 @@ final class TemplateValueValidator {
         if (allowedFormats != null && !allowedFormats.isEmpty() && !allowedFormats.contains(sourceFormat)) {
             throw invalid(path, sourceFormat, "template format for this key is " + allowedFormats);
         }
-    }
-
-    private static void appendPath(StringBuilder path, String segment) {
-        if (!path.isEmpty() && !"[]".equals(segment)) {
-            path.append('.');
-        }
-        path.append(segment);
     }
 
     private static boolean matches(TemplateScalarType type, Object value) {
@@ -191,10 +186,6 @@ final class TemplateValueValidator {
     private static boolean parsesInstant(String value) {
         Instant.parse(value);
         return true;
-    }
-
-    private static boolean isIndex(String segment) {
-        return !segment.isEmpty() && segment.chars().allMatch(Character::isDigit);
     }
 
     private static String valueType(Object value) {

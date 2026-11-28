@@ -6,6 +6,7 @@ import io.github.emuggie.konfig.schema.TemplateObject;
 import io.github.emuggie.konfig.schema.TemplateScalar;
 import io.github.emuggie.konfig.schema.TemplateScalarType;
 import io.github.emuggie.konfig.schema.TemplateSchema;
+import java.io.ByteArrayInputStream;
 import java.io.FileNotFoundException;
 import java.io.IOException;
 import java.io.InputStream;
@@ -32,44 +33,80 @@ final class TemplateSchemaParser {
             return TemplateSchema.EMPTY;
         }
         TemplateObject merged = new TemplateObject(Map.of());
+        Map<String, TemplateObject> formatRoots = new LinkedHashMap<>();
+        Map<String, TemplateObject> rawFormatRoots = new LinkedHashMap<>();
+        Map<String, TemplateScalar> environmentVariables = new LinkedHashMap<>();
         Map<String, Set<String>> sourceFormats = new LinkedHashMap<>();
-        Map<String, String> firstTemplateByKey = new LinkedHashMap<>();
-        List<String> duplicateKeys = new ArrayList<>();
+        Map<String, List<String>> templatesByKey = new LinkedHashMap<>();
         for (String path : data.templatePaths()) {
+            byte[] content;
             try (InputStream input = openTemplate(loader, path)) {
-                TemplateObject parsed = parseSingle(path, input, data);
-                merged = mergeObjects(merged, parsed);
-                collectSourceFormats(parsed, "", sourceFormat(path), sourceFormats);
-                collectDuplicateKeys(parsed, "", path, firstTemplateByKey, duplicateKeys);
+                content = input.readAllBytes();
             }
+            String format = sourceFormat(path);
+            TemplateObject parsed = parseSingle(path, new ByteArrayInputStream(content), data);
+            merged = mergeObjects("", merged, parsed);
+            formatRoots.merge(format, parsed, (first, second) -> mergeObjects("", first, second));
+            if ("ENV".equals(format)) {
+                parseEnvironmentEntries(path, new ByteArrayInputStream(content)).forEach((name, value) ->
+                        environmentVariables.put(name, toScalar(value, true)));
+            } else {
+                TemplateObject raw = parseRaw(path, new ByteArrayInputStream(content), data);
+                rawFormatRoots.merge(format, raw, (first, second) -> mergeObjects("", first, second));
+            }
+            collectSourceFormats(parsed, "", format, sourceFormats);
+            collectValueKeys(parsed, "", path, templatesByKey);
         }
-        return new TemplateSchema(merged, sourceFormats, duplicateKeys);
+        Map<String, List<String>> duplicateKeys = new LinkedHashMap<>();
+        templatesByKey.forEach((key, templates) -> {
+            if (templates.size() > 1) {
+                duplicateKeys.put(key, templates);
+            }
+        });
+        return new TemplateSchema(
+                merged, sourceFormats, duplicateKeys, formatRoots, rawFormatRoots, environmentVariables);
     }
 
-    private static void collectDuplicateKeys(
-            TemplateNode node,
-            String path,
-            String templatePath,
-            Map<String, String> firstTemplateByKey,
-            List<String> duplicateKeys) {
+    private static void collectValueKeys(
+            TemplateNode node, String path, String templatePath, Map<String, List<String>> templatesByKey) {
         if (node instanceof TemplateObject object) {
-            object.fields().forEach((name, child) -> collectDuplicateKeys(
-                    child,
-                    path.isEmpty() ? name : path + "." + name,
-                    templatePath,
-                    firstTemplateByKey,
-                    duplicateKeys));
+            object.fields().forEach((name, child) -> collectValueKeys(
+                    child, path.isEmpty() ? name : path + "." + name, templatePath, templatesByKey));
             return;
         }
-        String firstTemplate = firstTemplateByKey.putIfAbsent(path, templatePath);
-        if (firstTemplate != null) {
-            duplicateKeys.add("Key '" + path + "' appears in both '" + firstTemplate + "' and '"
-                    + templatePath + "'");
+        List<String> templates = templatesByKey.computeIfAbsent(path, ignored -> new ArrayList<>());
+        if (!templates.contains(templatePath)) {
+            templates.add(templatePath);
         }
-        if (node instanceof TemplateCollection collection) {
-            collectDuplicateKeys(
-                    collection.element(), path + "[]", templatePath, firstTemplateByKey, duplicateKeys);
+    }
+
+    private static TemplateObject parseRaw(String path, InputStream input, Konfig.ValueObject<?> data)
+            throws IOException {
+        String fileName = path.substring(path.lastIndexOf('/') + 1).toLowerCase(Locale.ROOT);
+        if (fileName.endsWith(".yaml") || fileName.endsWith(".yml")) {
+            return toObject(StructuredConfigurationLoader.loadYamlTree(input), UnaryOperator.identity(), false);
         }
+        if (fileName.endsWith(".json")) {
+            return toObject(StructuredConfigurationLoader.loadJsonTree(input), UnaryOperator.identity(), false);
+        }
+        if (fileName.endsWith(".toml")) {
+            return toObject(StructuredConfigurationLoader.loadTomlTree(input), UnaryOperator.identity(), true);
+        }
+        if (fileName.endsWith(".xml")) {
+            return toObject(StructuredConfigurationLoader.loadXmlTree(input, path), UnaryOperator.identity(), true);
+        }
+        if (fileName.endsWith(".properties")) {
+            Properties loaded = new Properties();
+            loaded.load(input);
+            String delimiter = data.propertiesConfiguration().delimiter();
+            Map<String, Object> root = new LinkedHashMap<>();
+            for (String rawName : loaded.stringPropertyNames()) {
+                String name = delimiter.isEmpty() || ".".equals(delimiter) ? rawName : rawName.replace(delimiter, ".");
+                putTreeSegment(root, name.split("\\.", -1), 0, loaded.getProperty(rawName));
+            }
+            return toObject(root, UnaryOperator.identity(), true);
+        }
+        throw new IllegalArgumentException("Unsupported template format for " + path);
     }
 
     private static String sourceFormat(String path) {
@@ -161,8 +198,24 @@ final class TemplateSchemaParser {
     private static Map<String, Object> loadEnvironmentTree(
             String path, InputStream input, Konfig.ValueObject<?> data) throws IOException {
         Map<String, Object> root = new LinkedHashMap<>();
-        List<String> lines = new String(input.readAllBytes(), StandardCharsets.UTF_8).lines().toList();
         String delimiter = data.systemEnvConfiguration().delimiter();
+        for (Map.Entry<String, String> entry : parseEnvironmentEntries(path, input).entrySet()) {
+            String propertyName = data.systemEnvConfiguration().toPropertyName(entry.getKey());
+            if (!delimiter.isEmpty()) {
+                propertyName = propertyName.replace(delimiter, ".");
+            }
+            if (propertyName.isBlank()) {
+                throw new IOException("Invalid .env entry at " + path + ": environment variable name "
+                        + entry.getKey() + " resolves to an empty path");
+            }
+            putTreeSegment(root, propertyName.split("\\.", -1), 0, entry.getValue());
+        }
+        return root;
+    }
+
+    private static Map<String, String> parseEnvironmentEntries(String path, InputStream input) throws IOException {
+        Map<String, String> entries = new LinkedHashMap<>();
+        List<String> lines = new String(input.readAllBytes(), StandardCharsets.UTF_8).lines().toList();
         for (int index = 0; index < lines.size(); index++) {
             String line = lines.get(index).trim();
             if (line.isEmpty() || line.startsWith("#")) {
@@ -176,17 +229,9 @@ final class TemplateSchemaParser {
             if (environmentName.isEmpty() || environmentName.chars().anyMatch(Character::isWhitespace)) {
                 throw invalidEnvironmentEntry(path, index, "invalid environment variable name");
             }
-            String propertyName = data.systemEnvConfiguration().toPropertyName(environmentName);
-            if (!delimiter.isEmpty()) {
-                propertyName = propertyName.replace(delimiter, ".");
-            }
-            if (propertyName.isBlank()) {
-                throw invalidEnvironmentEntry(path, index, "environment variable name resolves to an empty path");
-            }
-            String value = parseEnvironmentValue(line.substring(separator + 1), path, index);
-            putTreeSegment(root, propertyName.split("\\.", -1), 0, value);
+            entries.put(environmentName, parseEnvironmentValue(line.substring(separator + 1), path, index));
         }
-        return root;
+        return entries;
     }
 
     private static String parseEnvironmentValue(String rawValue, String path, int lineIndex) throws IOException {
@@ -257,7 +302,7 @@ final class TemplateSchemaParser {
         for (Map.Entry<String, Object> entry : raw.entrySet()) {
             String convertedKey = keyConverter.apply(entry.getKey());
             TemplateNode node = toNode(entry.getValue(), keyConverter, parseTextScalars);
-            fields.merge(convertedKey, node, TemplateSchemaParser::mergeNodes);
+            fields.merge(convertedKey, node, (existing, incoming) -> mergeNodes(convertedKey, existing, incoming));
         }
         return new TemplateObject(fields);
     }
@@ -274,7 +319,7 @@ final class TemplateSchemaParser {
             }
             TemplateNode element = toNode(items.getFirst(), keyConverter, parseTextScalars);
             for (int i = 1; i < items.size(); i++) {
-                element = mergeNodes(element, toNode(items.get(i), keyConverter, parseTextScalars));
+                element = mergeNodes("[]", element, toNode(items.get(i), keyConverter, parseTextScalars));
             }
             return new TemplateCollection(element);
         }
@@ -291,8 +336,9 @@ final class TemplateSchemaParser {
         if (value instanceof Byte || value instanceof Short || value instanceof Integer) {
             return new TemplateScalar(TemplateScalarType.INT, value);
         }
-        if (value instanceof Long) {
-            return new TemplateScalar(TemplateScalarType.LONG, value);
+        if (value instanceof Long longValue) {
+            boolean fitsInt = longValue >= Integer.MIN_VALUE && longValue <= Integer.MAX_VALUE;
+            return new TemplateScalar(fitsInt ? TemplateScalarType.INT : TemplateScalarType.LONG, value);
         }
         if (value instanceof Float || value instanceof Double) {
             return new TemplateScalar(TemplateScalarType.DOUBLE, value);
@@ -346,24 +392,38 @@ final class TemplateSchemaParser {
         };
     }
 
-    private static TemplateObject mergeObjects(TemplateObject first, TemplateObject second) {
+    private static TemplateObject mergeObjects(String path, TemplateObject first, TemplateObject second) {
         Map<String, TemplateNode> merged = new LinkedHashMap<>(first.fields());
-        second.fields().forEach((key, value) -> merged.merge(key, value, TemplateSchemaParser::mergeNodes));
+        second.fields().forEach((key, value) -> {
+            String childPath = path.isEmpty() ? key : path + "." + key;
+            merged.merge(key, value, (existing, incoming) -> mergeNodes(childPath, existing, incoming));
+        });
         return new TemplateObject(merged);
     }
 
-    private static TemplateNode mergeNodes(TemplateNode existing, TemplateNode incoming) {
+    private static TemplateNode mergeNodes(String path, TemplateNode existing, TemplateNode incoming) {
         if (existing instanceof TemplateObject existingObject && incoming instanceof TemplateObject incomingObject) {
-            return mergeObjects(existingObject, incomingObject);
+            return mergeObjects(path, existingObject, incomingObject);
         }
         if (existing instanceof TemplateCollection existingCollection
                 && incoming instanceof TemplateCollection incomingCollection) {
-            return new TemplateCollection(mergeNodes(existingCollection.element(), incomingCollection.element()));
+            return new TemplateCollection(
+                    mergeNodes(path + "[]", existingCollection.element(), incomingCollection.element()));
         }
-        if (incoming instanceof TemplateScalar incomingScalar
-                && incomingScalar.type() == TemplateScalarType.UNKNOWN) {
+        if (isUnknown(incoming)) {
             return existing;
         }
+        if (isUnknown(existing)) {
+            return incoming;
+        }
+        if (existing instanceof TemplateObject || incoming instanceof TemplateObject) {
+            throw new IllegalArgumentException(
+                    "Template key '" + path + "' is declared as both an object and a value");
+        }
         return incoming;
+    }
+
+    private static boolean isUnknown(TemplateNode node) {
+        return node instanceof TemplateScalar scalar && scalar.type() == TemplateScalarType.UNKNOWN;
     }
 }

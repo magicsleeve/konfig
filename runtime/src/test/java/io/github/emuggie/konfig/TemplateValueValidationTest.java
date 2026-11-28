@@ -20,9 +20,9 @@ class TemplateValueValidationTest {
     }
 
     @Test
-    void allowsYamlWhenTheKeyIsDeclaredByJsonAndYamlTemplates() throws Exception {
+    void allowsYamlWhenTheKeyIsDeclaredByYamlTemplate() throws Exception {
         Konfig.ValueObject.Builder<ServerConfig> builder = Konfig.ValueObject.builder(ServerConfig.class);
-        builder.templates("templates/format/server.json", "templates/format/server.yaml");
+        builder.template("templates/format/server.yaml");
         builder.yaml.string("server:\n  host: from-yaml\n  port: 8080\n");
 
         ServerConfig config = builder.build().build();

@@ -110,18 +110,13 @@ public final class KonfigProcessor extends AbstractProcessor {
                                         + " must declare at least one template with ValueObject.Builder.template(...)");
                     }
                     TemplateSchema schema = entry.data().loadTemplateSchema(specLoader);
-                    for (String duplicateKey : schema.duplicateKeys()) {
-                        processingEnv.getMessager().printMessage(
-                                Diagnostic.Kind.WARNING,
-                                "Duplicate template key in " + specClass.getName() + "#"
-                                        + entry.method().getName() + ": " + duplicateKey
-                                        + "; the later template takes precedence");
-                    }
                     String targetTypeName;
                     if (entry.declaredType() != null) {
-                        TemplateCompatibilityChecker.verify(entry.declaredType(), schema);
+                        TemplateCompatibilityChecker.verify(entry.declaredType(), schema, entry.data().engine());
                         targetTypeName = canonicalName(entry.declaredType());
                     } else {
+                        TemplateCompatibilityChecker.verifyNoDuplicateKeys(
+                                schema, specClass.getName() + "#" + entry.method().getName());
                         targetTypeName = checkPackageName(entry.targetClassName());
                         if (!generatedNames.add(targetTypeName)) {
                             throw new IllegalArgumentException(

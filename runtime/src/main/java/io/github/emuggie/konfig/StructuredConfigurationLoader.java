@@ -28,7 +28,9 @@ import org.yaml.snakeyaml.LoaderOptions;
 import org.yaml.snakeyaml.Yaml;
 import org.yaml.snakeyaml.constructor.SafeConstructor;
 import org.tomlj.Toml;
+import org.tomlj.TomlArray;
 import org.tomlj.TomlParseResult;
+import org.tomlj.TomlTable;
 
 final class StructuredConfigurationLoader {
 
@@ -300,6 +302,12 @@ final class StructuredConfigurationLoader {
     }
 
     private static Object normalizeTreeValue(Object value, String nonStringKeyMessage) {
+        if (value instanceof TomlTable table) {
+            return normalizeTreeMap(table.toMap(), nonStringKeyMessage);
+        }
+        if (value instanceof TomlArray array) {
+            return normalizeTreeValue(array.toList(), nonStringKeyMessage);
+        }
         if (value instanceof Map<?, ?> nestedMap) {
             return normalizeTreeMap(nestedMap, nonStringKeyMessage);
         }

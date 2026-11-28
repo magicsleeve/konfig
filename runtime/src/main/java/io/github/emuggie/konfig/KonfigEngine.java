@@ -6,6 +6,7 @@ import io.github.emuggie.konfig.configuration.SystemEnvConfiguration;
 import io.github.emuggie.konfig.configuration.XmlConfiguration;
 import io.github.emuggie.konfig.configuration.YamlConfiguration;
 import io.github.emuggie.konfig.configuration.TomlConfiguration;
+import io.github.emuggie.konfig.converter.PropertyNameConverter;
 import java.lang.reflect.Array;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
@@ -72,6 +73,47 @@ final class KonfigEngine {
         Map<String, List<Field>> paths = new LinkedHashMap<>();
         collectPropertyPaths(clazz, "", new ArrayList<>(), new HashSet<>(), paths);
         return paths;
+    }
+
+    Map<String, Map<String, List<List<Field>>>> getAnnotatedPaths(Class<?> clazz) {
+        Map<String, Map<String, List<List<Field>>>> paths = new LinkedHashMap<>();
+        collectAnnotatedPaths(clazz, "", new ArrayList<>(), new HashSet<>(), paths);
+        return paths;
+    }
+
+    String toTemplateKey(String format, String propertyName) {
+        if (propertyName.isEmpty()) {
+            return propertyName;
+        }
+        PropertyNameConverter converter = converterOf(format);
+        return converter == null ? propertyName : converter.toPropertyKey(propertyName, ".");
+    }
+
+    String fromTemplateKey(String format, String templateKey) {
+        PropertyNameConverter converter = converterOf(format);
+        return converter == null ? templateKey : converter.toPropertyName(templateKey, ".");
+    }
+
+    String toEnvironmentPropertyName(String name) {
+        String propertyName = systemEnv.toPropertyName(name);
+        String delimiter = systemEnv.delimiter();
+        return delimiter.isEmpty() ? propertyName : propertyName.replace(delimiter, ".");
+    }
+
+    String toRawPropertiesKey(String key) {
+        String delimiter = properties.delimiter();
+        return delimiter.isEmpty() || ".".equals(delimiter) ? key : key.replace(delimiter, ".");
+    }
+
+    private PropertyNameConverter converterOf(String format) {
+        return switch (format) {
+            case "YAML" -> yaml.converter();
+            case "JSON" -> json.converter();
+            case "TOML" -> toml.converter();
+            case "XML" -> xml.converter();
+            case "PROPERTIES" -> properties.converter();
+            default -> null;
+        };
     }
 
     String toPropertyName(String key) {
@@ -222,6 +264,9 @@ final class KonfigEngine {
             throw new IllegalArgumentException("Cyclic property type " + type.getName() + " at " + propertyName);
         }
         for (Field field : propertiesOf(type)) {
+            if (FieldKey.isAnnotated(field)) {
+                continue;
+            }
             String childName = propertyName.isEmpty() ? field.getName() : propertyName + "." + field.getName();
             path.add(field);
             if (isLeaf(field.getType())) {
@@ -240,6 +285,9 @@ final class KonfigEngine {
             throw new IllegalArgumentException("Cyclic property type " + type.getName() + " at " + propertyName);
         }
         for (Field field : propertiesOf(type)) {
+            if (FieldKey.isAnnotated(field)) {
+                continue;
+            }
             String childName = propertyName.isEmpty()
                     ? field.getName()
                     : propertyName + systemEnv.delimiter() + field.getName();
@@ -248,6 +296,36 @@ final class KonfigEngine {
                 names.put(systemEnv.toSystemEnvName(childName), List.copyOf(path));
             } else {
                 collectSystemEnvNames(field.getType(), childName, path, visiting, names);
+            }
+            path.removeLast();
+        }
+        visiting.remove(type);
+    }
+
+    private void collectAnnotatedPaths(
+            Class<?> type,
+            String propertyName,
+            List<Field> path,
+            Set<Class<?>> visiting,
+            Map<String, Map<String, List<List<Field>>>> paths) {
+        if (!visiting.add(type)) {
+            throw new IllegalArgumentException("Cyclic property type " + type.getName() + " at " + propertyName);
+        }
+        for (Field field : propertiesOf(type)) {
+            path.add(field);
+            FieldKey key = FieldKey.of(field);
+            if (key != null) {
+                if (isLeaf(field.getType())) {
+                    String templateKey = key.environment()
+                            ? key.name()
+                            : key.templateKey(toTemplateKey(key.format(), propertyName));
+                    paths.computeIfAbsent(key.format(), ignored -> new LinkedHashMap<>())
+                            .computeIfAbsent(templateKey, ignored -> new ArrayList<>())
+                            .add(List.copyOf(path));
+                }
+            } else if (!isLeaf(field.getType())) {
+                String childName = propertyName.isEmpty() ? field.getName() : propertyName + "." + field.getName();
+                collectAnnotatedPaths(field.getType(), childName, path, visiting, paths);
             }
             path.removeLast();
         }

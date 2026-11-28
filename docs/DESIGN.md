@@ -43,9 +43,11 @@
 | **템플릿 (스키마 정의)** | `.template(classpathPath)`, `.templates(classpathPaths...)` | APT 프로세서가 읽어 클래스 생성 / 런타임 등록 시 호환성 검사 |
 | **실제 설정 입력 (런타임 값)** | `.yaml.file()`, `.toml.file()`, `.resource()` 등 | 파일시스템 또는 classpath 리소스에서 런타임 값 로딩 |
 
-템플릿은 키별 타입과 선언 포맷을 계약으로 정의한다. JSON 템플릿에 선언된 키는 JSON source로만 제공할 수 있다. YAML 템플릿에도 같은 키가 선언된 경우에는 YAML source도 허용된다. `.build()`는 각 source에서 넘어온 키가 스키마에 있는지, 키에 허용된 포맷인지, 값의 타입이 맞는지 검증한다.
+템플릿은 키별 타입과 선언 포맷을 계약으로 정의한다. JSON 템플릿에 선언된 키는 JSON source로만 제공할 수 있다. `.build()`는 각 source에서 넘어온 키가 스키마에 있는지, 키에 허용된 포맷인지, 값의 타입이 맞는지 검증한다.
 
-여러 템플릿에 같은 키 경로가 선언되면 annotation processor가 두 템플릿 경로를 포함한 컴파일 경고를 출력한다. 중복 키 정의는 허용하며, 스키마를 병합할 때 중복 scalar 정의는 뒤에 지정한 템플릿의 타입 정보를 사용한다.
+필드 키 어노테이션(2.8)이 없는 필드에 대응하는 키는 전체 템플릿 중 한 곳에만 선언되어야 한다. 사용자가 템플릿 파일만 보고 값이 어디서 오는지 알 수 있게 하기 위해서다. 여러 템플릿에 선언되면 APT와 런타임 등록 시 오류다. 중복 여부는 값을 가진 키(scalar, 컬렉션) 단위로 판단한다. 객체 키는 여러 템플릿에 나타나도 하위 키가 서로 다르면 중복이 아니며, 스키마 병합 시 하나의 객체로 합친다. 같은 키가 한 템플릿에서는 객체, 다른 템플릿에서는 값으로 선언되면 오류다. 같은 키를 여러 템플릿에 선언하려면 그 키에 묶이는 모든 필드에 포맷 어노테이션을 붙여 출처를 명시해야 한다. 어노테이션을 붙일 수 없는 생성 타입은 중복 선언이 곧 오류다.
+- 변경 이력: 이전에는 중복 키를 경고로 허용하고 뒤에 지정한 템플릿의 타입 정보를 사용했으며, 다른 포맷 템플릿에도 같은 키가 있으면 그 포맷 source도 허용했다. 2.8 도입으로 위 규칙으로 대체했다
+- 검사 위치: 사용자 타입은 호환성 검사(APT, 런타임 등록, 미등록 `build()`)에서, 생성 타입은 APT에서 검사한다. 생성 타입은 APT를 거쳐야만 만들어지므로 런타임 등록에서는 다시 검사하지 않는다
 
 ```java
 @Konfig.Configuration
@@ -72,6 +74,17 @@ AppConfig config = com.example.konfig.MySpec.appConfig()
 
 템플릿 경로는 classpath 루트 기준이다. 빌드 시 APT는 konfig source set과 main resources를 포함한 runtime classpath에서, 런타임에는 Spec 클래스의 classloader에서 같은 경로로 읽는다. 따라서 템플릿은 JAR에 함께 패키징되어 배포 환경에서도 검증할 수 있다.
 
+### 1.4 핵심 원칙: 템플릿은 앱 설정의 계약(pact)이다
+
+이후 모든 설계는 이 원칙을 전제로 한다. 새 기능이 이 원칙과 충돌하면 원칙을 바꾸는 결정을 먼저 이 문서에 기록한다.
+
+- **템플릿이 계약이다**: 앱이 읽는 모든 설정 키는 템플릿에 선언되어야 한다. 템플릿에 없는 키는 어떤 source에서도 읽을 수 없다
+- **예외 없음**: 파일, classpath 리소스, 시스템 환경변수 모두 같다. 환경변수만 읽는 설정도 템플릿(`.env` 등)을 반드시 지정한다
+- **모든 키를 포함**: 템플릿은 필수 키와 선택 키를 가리지 않고 앱이 쓰는 모든 키를 담는다. 검증(키 존재, 포맷, 타입)도 필수 여부와 무관하게 모든 키에 적용한다. 필수 여부는 템플릿이 아니라 실제 값 source를 지정하는 시점의 관심사다(4.8 reminder)
+- **포맷도 계약의 일부다**: 키가 어떤 포맷의 템플릿에 선언되었는지가 그 키를 제공할 수 있는 source 포맷을 정한다. JSON으로 쓰기로 한 키를 YAML에 쓰는 실수를 잡아내는 것이 목적이다
+- **1 source - 1 result**: 하나의 값은 하나의 source 정의에서 하나의 결과로 이어진다. 한 필드가 여러 포맷/키에서 값을 받는 정의는 두지 않는다
+- **검증 시점**: 계약 위반은 가능한 한 빌드(APT)에서 드러나야 하고, APT를 거치지 않은 경우 런타임 등록 시 같은 규칙으로 검사한다
+
 ---
 
 ## 2. 현재 확정된 설계 결정
@@ -81,6 +94,10 @@ AppConfig config = com.example.konfig.MySpec.appConfig()
 - `io.github.emuggie.konfig.Konfig.Configuration` — `@interface`
 - `@Retention(RUNTIME)`, `@Target({TYPE, METHOD})`
 - 어노테이션 속성에는 템플릿 경로를 두지 않는다 — 모든 설정은 메서드가 반환하는 `Konfig.ValueObject` 객체에 담긴다
+- `basePackage`: 생성 record의 패키지. 기본값 `""`는 미지정을 뜻한다(어노테이션 속성은 `null`을 기본값으로 둘 수 없다)
+  - 우선순위: 메서드 어노테이션의 `basePackage` → 클래스 어노테이션의 `basePackage` → Spec 패키지의 하위 `konfig` 패키지(기본 패키지 Spec은 `konfig`)
+  - 생성 접근자 위치는 `basePackage`와 무관하게 Spec의 하위 `konfig` 패키지다(2.4)
+  - 결정: `ValueObject.Builder.targetPackage(...)`는 제거했다. 생성 클래스 위치는 Spec 선언의 관심사이고, 설정 정의(ValueObject)에 둘 이유가 없다
 - 클래스에 `@Konfig.Configuration`이 있으면 `Konfig.ValueObject`를 반환하는 모든 무인자 메서드를 대상으로 함
 - 메서드에 개별 `@Konfig.Configuration`이 있으면 그것만 대상으로 함
 - 어노테이션은 필수다. 런타임 `register`/`valueObject`도 어노테이션이 없는 클래스는 거부한다
@@ -99,7 +116,7 @@ AppConfig config = com.example.konfig.MySpec.appConfig()
 **선언 타입이 없는 경우 (생성 타입)**:
 - Raw `Konfig.ValueObject`, `Konfig.ValueObject<?>`, `Konfig.ValueObject<Object>`, `Konfig.ValueObject<Map<...>>` 인 경우
 - 대상: APT가 템플릿으로 생성하는 record (Spec 컴파일 시 아직 없어도 됨). Map 반환 선언은 생성 record를 내부 모델로 사용해 `Map<String, Object>`로 변환한다
-- 동작: `targetPackage` + `className` 조합의 `targetClassName`을 조회 후 바인딩한다. `targetPackage`를 생략하면 Spec의 하위 `konfig` 패키지를 기본값으로 사용한다
+- 동작: `basePackage`(2.1) + `className` 조합의 `targetClassName`을 조회 후 바인딩한다. 등록 시 이 이름을 ValueObject 내부에 보관해 Map 반환 선언에서 생성 record를 찾는다
 - 생성 record는 템플릿에서 만들어지므로 호환성 검사를 하지 않는다. 필드명은 템플릿 키를 Java 식별자로 변환한 것이라(`service-name` → `serviceName`) 현재 검사 규칙을 적용하면 오히려 실패한다
 
 구분이 필요한 이유는 "타입의 소유자"가 다르기 때문이다. 사용자 타입은 검증 대상이고, 생성 타입은 생성 대상이다.
@@ -170,12 +187,84 @@ AppConfig overridden = com.example.konfig.AppSpec.appConfig().file("config/overr
 
 ### 2.7 호환성 검사 정책
 
-- 템플릿에 정의된 키가 Java 클래스에 없으면 오류
+- 템플릿에 정의된 키가 Java 클래스에 없으면 오류. 필드 키 어노테이션(2.8)이 있는 필드는 어노테이션의 키로, 없는 필드는 필드 이름으로 대응한다
 - Java 클래스에만 있는 추가 필드는 허용 (env 전용 필드 등)
 - 선언 타입이 있는 경우에만 런타임 호환성 검사 실행
 - 런타임에는 등록 시점에 한 번 검사하고, 이후 조회에서는 반복하지 않는다
 - APT 단계에서도 동일 검사 수행 (빌드 타임 조기 발견). APT를 거치지 않은 Spec(main 또는 외부 JAR에 둔 Spec)은 런타임 등록 시 검사로 보완한다
 - APT 단계에서는 선언 타입 유무와 관계없이 템플릿이 필수이며, 누락 시 오류
+
+### 2.8 필드 키 어노테이션
+
+사용자 타입의 필드에 source 포맷과 키를 직접 지정한다. 지정한 키는 해당 포맷 템플릿에 존재하는지 검증하고(1.4), 런타임에 값을 읽을 때 그대로 사용한다.
+
+템플릿:
+
+```json
+{ "server": { "host": "localhost", "listen": { "port": 8080 } }, "admin": { "port": 9090 } }
+```
+
+```yaml
+legacy:
+  port: 8000
+```
+
+```dotenv
+DB_URL=jdbc:postgresql://localhost/app
+```
+
+타입:
+
+```java
+record AppConfig(
+        Server server,
+        @Konfig.Yaml(name = "legacy.port") int legacyPort,
+        @Konfig.SystemEnv(name = "DB_URL") String dbUrl,
+        @Konfig.SystemEnv(name = "DB_URL") String primaryUrl) {
+}
+
+record Server(
+        String host,
+        @Konfig.Json(name = "listen.port") int port,
+        @Konfig.Json(name = "admin.port", relative = false) int adminPort,
+        @Konfig.Json(name = "admin.port", relative = false) int healthPort) {
+}
+```
+
+- `Server.host`: 어노테이션이 없으므로 `server.host`는 전체 템플릿 중 한 곳(JSON)에만 선언되어야 한다(1.3). 객체 키 `server`는 하위 키가 겹치지 않으면 여러 템플릿에 나뉘어 있어도 된다
+- `Server.port`: 상대 경로 `server.listen.port`
+- `Server.adminPort`, `Server.healthPort`: 루트 기준 `admin.port`. 같은 키에 여러 필드를 묶는 예
+- `dbUrl`, `primaryUrl`: `.env` 템플릿의 `DB_URL`을 exact로 읽는다
+- 잘못된 예: YAML 템플릿에도 `server.host`를 선언하면 어노테이션 없는 `Server.host`의 키가 두 템플릿에 선언되므로 오류다
+
+- 어노테이션 종류: `@Konfig.Json`, `@Konfig.Yaml`, `@Konfig.Toml`, `@Konfig.Xml`, `@Konfig.Properties`, `@Konfig.SystemEnv`. `Konfig`에 중첩 선언한다
+  - 포맷별로 나누는 이유: 키를 어느 포맷으로 제공하기로 했는지를 코드에 명시해, 다른 포맷 source에 쓰는 사용자 실수를 잡아낸다(1.4)
+- 선언: `@Retention(RUNTIME)`, `@Target({FIELD, RECORD_COMPONENT})`
+- 속성: 구조화 포맷 어노테이션은 `name`, `relative`(기본값 `true`). `SystemEnv`는 `name`만 둔다(환경변수는 평평하므로 상대 경로가 없다)
+- **한 필드에는 하나만 붙인다**(1 source - 1 result). 두 개 이상이면 APT와 런타임 등록 시 오류
+- **같은 키에 여러 필드를 묶는 것은 허용한다**. 물리 키 하나를 여러 논리 필드로 옮기는 것은 흔한 사용 방식이다
+- **converter보다 우선한다**. 어노테이션이 있는 필드는 `PropertyNameConverter`/`SystemEnvNameConverter`를 적용하지 않는다. 어노테이션이 없는 필드는 기존 converter 규칙을 따르며, 그 키는 전체 템플릿 중 한 곳에만 선언되어야 한다(1.3)
+- `name` 해석:
+  - 구조화 포맷(JSON, YAML, TOML, XML, Properties): 템플릿 내 키 경로(예: `server.port`)
+    - `relative = true`(기본): 필드를 담은 객체의 경로 기준 상대 경로. 최상위 타입에서는 루트 기준과 같다
+    - `relative = false`: 템플릿 루트 기준 절대 경로. 깊은 물리 키를 다른 위치의 논리 필드로 옮길 때 쓴다
+    - 키에 `.`이 들어간 경우: 기준 객체에서 남은 경로 전체(`.` 포함)를 하나의 키로 먼저 찾는다. 없으면 첫 `.` 앞 세그먼트로 한 단계 내려가 나머지 경로에 같은 규칙을 반복한다. 따라서 이스케이프 문법은 두지 않는다
+  - `SystemEnv`: 환경변수 이름 그대로(exact). `env.prefix(...)`는 적용하지 않는다. prefix는 전역 규칙이고, 특정 환경변수를 지정하는 것은 exact여야 직관적이다
+- 검증:
+  - 구조화 포맷: `name` 경로가 같은 포맷의 템플릿에 선언되어 있어야 한다. 다른 포맷 템플릿에만 있으면 오류
+  - `SystemEnv`: 환경변수 템플릿(`.env`)에 같은 이름이 exact로 선언되어 있어야 한다. 환경변수라도 템플릿은 필수다(1.4). 현재 `.env` 파서는 키를 속성 경로로 변환하므로, 원래 변수 이름을 함께 보관해야 한다
+  - 필수 여부와 무관하게 모든 어노테이션 키를 검증한다
+  - 상위 객체 키의 존재 여부는 검사하지 않는다. 사용자 타입의 객체 필드 아래 필드가 `relative = false`로 다른 경로를 가리키면, 그 객체 필드의 키는 템플릿에 없어도 된다. 검사 대상은 어노테이션 키(해당 포맷 템플릿에 있는지)와 템플릿 키(대응 필드가 있는지)뿐이다
+  - APT(선언 타입 호환성 검사)와 런타임 등록 시 같은 규칙으로 검사한다
+- 값 로드: 어노테이션 필드는 지정 포맷의 source에서 지정 키로만 값을 받는다
+- 구현 세부:
+  - `name`은 converter를 적용하지 않은 템플릿 원래 키와 대조한다. 포맷별로 원래 키 트리(`TemplateSchema.rawFormatRoots`)와 `.env` 원래 변수 이름(`environmentVariables`)을 보관한다. `relative = true`의 기준 경로는 부모 필드 경로를 해당 포맷 converter의 `toPropertyKey`로 바꾼 값이다
+  - 값 검증은 source 포맷 템플릿의 타입을 사용한다(`formatRoots`). 어노테이션으로 같은 키를 여러 포맷에 둔 경우 포맷별 타입이 다를 수 있다
+  - 객체 필드에 붙인 어노테이션과 컬렉션 원소 타입 안의 어노테이션은 오류다(4.8-2)
+  - `@Konfig.Properties` 컬렉션 필드는 `key.0`, `key.0.name` 같은 인덱스 키도 받는다
+  - 어노테이션 `Konfig.Properties`가 `Konfig` 안에서 `java.util.Properties`를 가리므로 `Konfig` 내부 코드는 `java.util.Properties`를 전체 이름으로 쓴다
+- 객체 생성: 객체 필드의 키가 source에 없어도 하위 필드 중 하나라도 값을 받으면 그 객체를 생성한다
+- 같은 부모 아래 키를 여러 포맷으로 나누는 경우(예: `server.host`는 JSON, `server.password`는 YAML)는 어노테이션 없이도 된다. 객체 키는 템플릿 간에 병합되고(1.3), 각 값 키는 선언된 템플릿의 포맷으로만 받는다
 
 ---
 
@@ -256,3 +345,10 @@ AppConfig overridden = com.example.konfig.AppSpec.appConfig().file("config/overr
 - plugin.xml과 Sisu 인덱스는 maven-plugin-plugin 없이 직접 작성한다. mojo가 하나뿐이라 도구 의존성을 늘리지 않았다
 - 검증: 실제 Maven 3.9.9로 샘플 프로젝트를 빌드·실행해 확인했다(생성 record, 접근자, main의 사용자 타입 참조, 템플릿만 변경 시 재생성, 무변경 시 생략, test 컴파일 무영향). 저장소의 자동 테스트는 participant 설정 변경만 다룬다
 - 미결: Maven 통합 테스트를 저장소에 둘지(maven-invoker-plugin 대체 수단 필요), maven-plugin-plugin으로 descriptor를 생성할지, 멀티 모듈 reactor에서 라이브러리 모듈 Spec을 참조하는 구성의 검증
+
+### 4.8 필드 키 어노테이션 후속 (2.8)
+
+1. **Reminder — 필수 여부 판단**: 템플릿은 모든 키를 담고 필수 여부와 무관하게 검증한다. 키가 필수인지는 `.resource(...)`/`.file(...)` 등 실제 값 source를 지정하는 시점에 판단하도록 설계해야 한다. 표기 방법은 4.1-2와 함께 결정
+2. 경로 표기 세부: 상대/절대(`relative`, 기본 `true`)와 `.` 포함 키 탐색 규칙은 결정했다(2.8). 배열 원소 경로 표기(인덱스 지정, 컬렉션 원소 타입 안의 어노테이션 기준 경로)는 미결
+3. 생성 record: APT가 생성 record 컴포넌트에 원래 템플릿 키를 어노테이션으로 붙이면 생성 타입도 같은 호환성 검사를 적용할 수 있다(4.5-4와 연결)
+4. **결정·구현**: 어노테이션이 없는 필드의 키는 전체 템플릿 중 한 곳에만 선언되어야 하고, 그 템플릿의 포맷 source로만 값을 받는다(1.3). 템플릿 파일만 보고 값의 출처를 알 수 있어야 한다

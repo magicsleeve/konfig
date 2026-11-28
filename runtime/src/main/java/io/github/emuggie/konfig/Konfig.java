@@ -30,7 +30,6 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.Properties;
 import java.util.function.Consumer;
 
 public final class Konfig {
@@ -97,7 +96,7 @@ public final class Konfig {
         private final Class<T> targetType;
         private final List<String> templatePaths;
         private final String className;
-        private final String targetPackage;
+        private final String modelClassName;
         private final List<SourceStep> sources;
         private final SystemEnvConfiguration systemEnv;
         private final PropertiesConfiguration properties;
@@ -112,7 +111,7 @@ public final class Konfig {
             this.targetType = builder.targetType;
             this.templatePaths = List.copyOf(builder.templatePaths);
             this.className = builder.className;
-            this.targetPackage = builder.targetPackage;
+            this.modelClassName = null;
             this.sources = List.copyOf(builder.sources);
             this.systemEnv = builder.systemEnv;
             this.properties = builder.properties;
@@ -126,7 +125,7 @@ public final class Konfig {
 
         private ValueObject(
                 ValueObject<?> original, Class<T> targetType, List<SourceStep> sources, boolean verified) {
-            this(original, targetType, sources, verified, original.targetPackage);
+            this(original, targetType, sources, verified, original.modelClassName);
         }
 
         private ValueObject(
@@ -134,11 +133,11 @@ public final class Konfig {
                 Class<T> targetType,
                 List<SourceStep> sources,
                 boolean verified,
-                String targetPackage) {
+                String modelClassName) {
             this.targetType = targetType;
             this.templatePaths = original.templatePaths;
             this.className = original.className;
-            this.targetPackage = targetPackage;
+            this.modelClassName = modelClassName;
             this.sources = List.copyOf(sources);
             this.systemEnv = original.systemEnv;
             this.properties = original.properties;
@@ -162,26 +161,13 @@ public final class Konfig {
             return Optional.ofNullable(targetType);
         }
 
-        ValueObject<?> verifiedFor(Class<?> targetType) {
-            return verifiedFor(this, targetType);
-        }
-
-        ValueObject<?> verifiedFor(Class<?> targetType, String defaultTargetPackage) {
-            ValueObject<?> verifiedValueObject = verifiedFor(this, targetType);
-            if (verifiedValueObject.targetPackage != null) {
-                return verifiedValueObject;
-            }
-            return new ValueObject<>(verifiedValueObject, targetType, verifiedValueObject.sources, true,
-                    defaultTargetPackage);
+        ValueObject<?> verifiedFor(Class<?> targetType, String modelClassName) {
+            return new ValueObject<>(this, Objects.requireNonNull(targetType, "targetType"), sources, true,
+                    modelClassName);
         }
 
         private ValueObject<T> copyWithSources(List<SourceStep> updatedSources) {
             return new ValueObject<>(this, targetType, updatedSources, verified);
-        }
-
-        private static <R> ValueObject<R> verifiedFor(ValueObject<?> original, Class<R> targetType) {
-            return new ValueObject<>(
-                    original, Objects.requireNonNull(targetType, "targetType"), original.sources, true);
         }
 
         private static String normalizeResourcePath(String resourcePath) {
@@ -232,7 +218,7 @@ public final class Konfig {
             if (targetType == null) {
                 throw new IllegalStateException("Target class is not resolved for this ValueObject");
             }
-            if (Map.class.isAssignableFrom(targetType) && className != null) {
+            if (Map.class.isAssignableFrom(targetType) && modelClassName != null) {
                 return load();
             }
             return verified ? loadWithoutCompatibilityCheck(targetType) : load(targetType);
@@ -244,10 +230,6 @@ public final class Konfig {
 
         public Optional<String> className() {
             return Optional.ofNullable(className);
-        }
-
-        public Optional<String> targetPackage() {
-            return Optional.ofNullable(targetPackage);
         }
 
         public SystemEnvConfiguration systemEnvConfiguration() {
@@ -284,26 +266,25 @@ public final class Konfig {
 
         public void checkCompatibility(Class<?> clazz) throws IOException {
             Objects.requireNonNull(clazz, "clazz");
-            TemplateCompatibilityChecker.verify(clazz, loadTemplateSchema(clazz.getClassLoader()));
+            TemplateCompatibilityChecker.verify(clazz, loadTemplateSchema(clazz.getClassLoader()), engine());
+        }
+
+        KonfigEngine engine() {
+            return new KonfigEngine(
+                    systemEnv, properties, yamlConfiguration, xmlConfiguration, jsonConfiguration, tomlConfiguration);
         }
 
         @SuppressWarnings("unchecked")
         T load() throws IOException, ReflectiveOperationException {
-            if (targetType != null && Map.class.isAssignableFrom(targetType) && className != null) {
-                String fqcn = targetPackage == null || targetPackage.isEmpty()
-                        ? className
-                        : targetPackage + "." + className;
-                Class<?> modelType = Class.forName(fqcn, true, defaultClassLoader());
+            if (targetType != null && Map.class.isAssignableFrom(targetType) && modelClassName != null) {
+                Class<?> modelType = Class.forName(modelClassName, true, defaultClassLoader());
                 return (T) toMap(loadWithoutCompatibilityCheck(modelType));
             }
             if (targetType != null && targetType != Object.class && !Map.class.isAssignableFrom(targetType)) {
                 return load(targetType);
             }
-            if (className != null) {
-                String fqcn = targetPackage == null || targetPackage.isEmpty()
-                        ? className
-                        : targetPackage + "." + className;
-                Class<?> resolved = Class.forName(fqcn);
+            if (modelClassName != null) {
+                Class<?> resolved = Class.forName(modelClassName);
                 return (T) loadWithoutCompatibilityCheck(resolved);
             }
             throw new IllegalStateException("Target type is not specified; call load(Class) or resolve via KonfigSpecs");
@@ -347,8 +328,7 @@ public final class Konfig {
 
         <R> R loadWithoutCompatibilityCheck(Class<R> clazz) throws IOException, ReflectiveOperationException {
             Objects.requireNonNull(clazz, "clazz");
-            KonfigEngine konfig =
-                    new KonfigEngine(systemEnv, properties, yamlConfiguration, xmlConfiguration, jsonConfiguration, tomlConfiguration);
+            KonfigEngine konfig = engine();
             TemplateSchema schema = templatePaths.isEmpty()
                     ? TemplateSchema.EMPTY
                     : loadTemplateSchema(clazz.getClassLoader());
@@ -379,7 +359,6 @@ public final class Konfig {
             private final List<SourceStep> sources = new ArrayList<>();
             private final List<String> templatePaths = new ArrayList<>();
             private String className;
-            private String targetPackage;
             private SystemEnvConfiguration systemEnv = SystemEnvConfiguration.DEFAULT;
             private PropertiesConfiguration properties = PropertiesConfiguration.DEFAULT;
             private YamlConfiguration yamlConfiguration = YamlConfiguration.DEFAULT;
@@ -399,7 +378,6 @@ public final class Konfig {
                 this.targetType = targetType;
                 if (targetType != null && !Map.class.isAssignableFrom(targetType)) {
                     this.className = targetType.getSimpleName();
-                    this.targetPackage = targetType.getPackageName();
                 }
             }
 
@@ -412,7 +390,6 @@ public final class Konfig {
                 this.sources.addAll(valueObject.sources);
                 this.templatePaths.addAll(valueObject.templatePaths);
                 this.className = valueObject.className;
-                this.targetPackage = valueObject.targetPackage;
                 this.systemEnv = valueObject.systemEnv;
                 this.properties = valueObject.properties;
                 this.yamlConfiguration = valueObject.yamlConfiguration;
@@ -449,11 +426,6 @@ public final class Konfig {
                     throw new IllegalArgumentException("className must not be blank");
                 }
                 this.className = trimmed;
-                return this;
-            }
-
-            public Builder<T> targetPackage(String targetPackage) {
-                this.targetPackage = Objects.requireNonNull(targetPackage, "targetPackage").trim();
                 return this;
             }
 
@@ -521,7 +493,7 @@ public final class Konfig {
                 }
                 if (fileName.endsWith(".properties")) {
                     addPropertiesSource(clazz -> {
-                        Properties loaded = new Properties();
+                        java.util.Properties loaded = new java.util.Properties();
                         try (InputStream input = openResource(clazz, normalizedPath)) {
                             loaded.load(input);
                         }
@@ -594,6 +566,8 @@ public final class Konfig {
                 addSource((konfig, clazz, values, schema, sourceFormat) -> {
                     Map<String, Object> loaded = loader.load(clazz);
                     Map<String, List<Field>> propertyPaths = konfig.getPropertyPaths(clazz);
+                    Map<String, List<List<Field>>> annotatedPaths =
+                            konfig.getAnnotatedPaths(clazz).getOrDefault(sourceFormat.name(), Map.of());
                     loaded.forEach((key, value) -> {
                         String propertyName = keyMapper.apply(konfig, key);
                         TemplateValueValidator.validate(schema, propertyName, value, sourceFormat.name());
@@ -601,19 +575,29 @@ public final class Konfig {
                         if (fieldPath != null) {
                             values.put(fieldPath, value);
                         }
+                        annotatedPaths.getOrDefault(key, List.of()).forEach(path -> values.put(path, value));
                     });
                 }, format);
             }
 
             private void addPropertiesSource(PropertiesLoader loader) {
                 addSource((konfig, clazz, values, schema, sourceFormat) -> {
-                    Properties loaded = loader.load(clazz);
+                    java.util.Properties loaded = loader.load(clazz);
                     Map<String, List<Field>> propertyPaths = konfig.getPropertyPaths(clazz);
+                    Map<String, List<List<Field>>> annotatedPaths =
+                            konfig.getAnnotatedPaths(clazz).getOrDefault(sourceFormat.name(), Map.of());
                     loaded.stringPropertyNames().forEach(name -> {
                         String propertyName = konfig.toPropertyName(name);
                         String value = loaded.getProperty(name);
                         TemplateValueValidator.validate(schema, propertyName, value, sourceFormat.name());
                         konfig.putPropertyValue(propertyPaths, values, propertyName, value);
+                        String rawKey = konfig.toRawPropertiesKey(name);
+                        annotatedPaths.forEach((key, paths) -> {
+                            if (rawKey.equals(key) || rawKey.startsWith(key + ".")) {
+                                paths.forEach(path ->
+                                        konfig.putPropertyValue(Map.of(key, path), values, rawKey, value));
+                            }
+                        });
                     });
                 }, ConfigurationFormat.PROPERTIES);
             }
@@ -636,6 +620,13 @@ public final class Konfig {
                 Map<String, List<Field>> environmentPaths = konfig.getSystemEnvNames(clazz, prefix);
                 Map<String, List<Field>> propertyPaths = konfig.getPropertyPaths(clazz);
                 Map<String, String> environment = System.getenv();
+                konfig.getAnnotatedPaths(clazz).getOrDefault(FieldKey.ENV, Map.of()).forEach((name, paths) -> {
+                    String value = environment.get(name);
+                    if (value != null) {
+                        TemplateValueValidator.validateEnvironment(schema, name, value);
+                        paths.forEach(path -> values.put(path, value));
+                    }
+                });
                 environmentPaths.forEach((name, path) -> {
                     String value = environment.get(name);
                     if (value != null) {
@@ -682,7 +673,7 @@ public final class Konfig {
                 public PropertySources file(Path filePath) {
                     Path path = Objects.requireNonNull(filePath, "filePath");
                     addPropertiesSource(clazz -> {
-                        Properties loaded = new Properties();
+                        java.util.Properties loaded = new java.util.Properties();
                         try (InputStream input = Files.newInputStream(path)) {
                             loaded.load(input);
                         }
@@ -701,8 +692,8 @@ public final class Konfig {
                     return this;
                 }
 
-                public PropertySources property(Properties sourceProperties) {
-                    Properties copy = new Properties();
+                public PropertySources property(java.util.Properties sourceProperties) {
+                    java.util.Properties copy = new java.util.Properties();
                     Objects.requireNonNull(sourceProperties, "properties").stringPropertyNames().forEach(name ->
                             copy.setProperty(name, sourceProperties.getProperty(name)));
                     addPropertiesSource(clazz -> copy);
@@ -878,7 +869,7 @@ public final class Konfig {
 
         @FunctionalInterface
         private interface PropertiesLoader {
-            Properties load(Class<?> clazz) throws IOException;
+            java.util.Properties load(Class<?> clazz) throws IOException;
         }
 
         @FunctionalInterface
@@ -937,5 +928,52 @@ public final class Konfig {
     @Retention(RetentionPolicy.RUNTIME)
     @Target({ElementType.TYPE, ElementType.METHOD})
     public @interface Configuration {
+        String basePackage() default "";
+    }
+
+    @Retention(RetentionPolicy.RUNTIME)
+    @Target({ElementType.FIELD, ElementType.RECORD_COMPONENT})
+    public @interface Json {
+        String name();
+
+        boolean relative() default true;
+    }
+
+    @Retention(RetentionPolicy.RUNTIME)
+    @Target({ElementType.FIELD, ElementType.RECORD_COMPONENT})
+    public @interface Yaml {
+        String name();
+
+        boolean relative() default true;
+    }
+
+    @Retention(RetentionPolicy.RUNTIME)
+    @Target({ElementType.FIELD, ElementType.RECORD_COMPONENT})
+    public @interface Toml {
+        String name();
+
+        boolean relative() default true;
+    }
+
+    @Retention(RetentionPolicy.RUNTIME)
+    @Target({ElementType.FIELD, ElementType.RECORD_COMPONENT})
+    public @interface Xml {
+        String name();
+
+        boolean relative() default true;
+    }
+
+    @Retention(RetentionPolicy.RUNTIME)
+    @Target({ElementType.FIELD, ElementType.RECORD_COMPONENT})
+    public @interface Properties {
+        String name();
+
+        boolean relative() default true;
+    }
+
+    @Retention(RetentionPolicy.RUNTIME)
+    @Target({ElementType.FIELD, ElementType.RECORD_COMPONENT})
+    public @interface SystemEnv {
+        String name();
     }
 }

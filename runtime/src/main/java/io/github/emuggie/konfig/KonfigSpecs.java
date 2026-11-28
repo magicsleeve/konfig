@@ -153,12 +153,26 @@ final class KonfigSpecs {
         if (declaredType != null) {
             return new Entry(specClass, method, data, declaredType, declaredType.getName());
         }
-        String specPackage = specClass.getPackageName();
-        String defaultTargetPackage = specPackage.isEmpty() ? "konfig" : specPackage + ".konfig";
-        String packageName = data.targetPackage().orElse(defaultTargetPackage);
+        return new Entry(specClass, method, data, null, modelClassName(specClass, method, data));
+    }
+
+    static String modelClassName(Class<?> specClass, Method method, Konfig.ValueObject<?> data) {
+        String packageName = basePackage(specClass, method);
         String className = data.className().orElseGet(() -> toPascalCase(method.getName()));
-        return new Entry(
-                specClass, method, data, null, packageName.isEmpty() ? className : packageName + "." + className);
+        return packageName.isEmpty() ? className : packageName + "." + className;
+    }
+
+    static String basePackage(Class<?> specClass, Method method) {
+        Konfig.Configuration methodConfiguration = method.getAnnotation(Konfig.Configuration.class);
+        if (methodConfiguration != null && !methodConfiguration.basePackage().isBlank()) {
+            return methodConfiguration.basePackage().trim();
+        }
+        Konfig.Configuration classConfiguration = specClass.getAnnotation(Konfig.Configuration.class);
+        if (classConfiguration != null && !classConfiguration.basePackage().isBlank()) {
+            return classConfiguration.basePackage().trim();
+        }
+        String specPackage = specClass.getPackageName();
+        return specPackage.isEmpty() ? "konfig" : specPackage + ".konfig";
     }
 
     private static Class<?> extractDeclaredType(Type returnType, Konfig.ValueObject<?> data) {

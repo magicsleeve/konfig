@@ -75,7 +75,7 @@ class KonfigGradlePluginTest {
                 import io.github.emuggie.konfig.Konfig;
                 class Application {
                     public static void main(String[] args) throws Exception {
-                        AppConfig config = example.konfig.AppSpec.appConfig().build();
+                        example.konfig.AppConfig config = example.konfig.AppSpec.appConfig().build();
                         if (!"sample".equals(config.serviceName())) {
                             throw new IllegalStateException("Generated config was not loaded");
                         }
@@ -90,7 +90,7 @@ class KonfigGradlePluginTest {
                 .build();
 
         assertTrue(result.getOutput().contains("BUILD SUCCESSFUL"));
-        assertTrue(Files.exists(tempDir.resolve("build/classes/java/main/example/AppConfig.class")));
+        assertTrue(Files.exists(tempDir.resolve("build/classes/java/main/example/konfig/AppConfig.class")));
         try (JarFile jar = new JarFile(tempDir.resolve("build/libs/fixture.jar").toFile())) {
             assertTrue(jar.getEntry("example/AppSpec.class") != null);
             assertTrue(jar.getEntry("app.yaml") != null);
@@ -158,7 +158,7 @@ class KonfigGradlePluginTest {
                 public class LibrarySpec {
                     public Konfig.ValueObject<?> libraryConfig() {
                         return Konfig.ValueObject.builder()
-                            .template("schema.yaml")
+                            .template("schema.xml")
                             .resource("a.xml")
                             .build();
                     }
@@ -166,7 +166,7 @@ class KonfigGradlePluginTest {
                 """);
         Path resources = tempDir.resolve("library/src/konfig/resources");
         Files.createDirectories(resources);
-        Files.writeString(resources.resolve("schema.yaml"), "value: String\n");
+        Files.writeString(resources.resolve("schema.xml"), "<config><value>String</value></config>");
         Files.writeString(resources.resolve("a.xml"), "<config><value>from-library</value></config>");
 
         Path appSource = tempDir.resolve("app/src/main/java/example/Application.java");
@@ -252,7 +252,7 @@ class KonfigGradlePluginTest {
                 package example;
                 class Application {
                     AppSpec.Explicit explicit;
-                    Generated generated;
+                    example.konfig.Generated generated;
                 }
                 """);
 
@@ -261,7 +261,7 @@ class KonfigGradlePluginTest {
                 .withPluginClasspath()
                 .withArguments("compileJava", "--stacktrace");
         runner.build();
-        Path generated = tempDir.resolve("build/generated/sources/annotationProcessor/java/main/example/Generated.java");
+        Path generated = tempDir.resolve("build/generated/sources/annotationProcessor/java/main/example/konfig/Generated.java");
         assertTrue(!Files.readString(generated).contains("second"));
 
         Files.writeString(template, "first: one\nsecond: two\n");
