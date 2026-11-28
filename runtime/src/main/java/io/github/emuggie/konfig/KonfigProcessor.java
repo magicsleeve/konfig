@@ -1,5 +1,6 @@
 package io.github.emuggie.konfig;
 
+import io.github.emuggie.konfig.schema.KeyOrigin;
 import io.github.emuggie.konfig.schema.TemplateCollection;
 import io.github.emuggie.konfig.schema.TemplateNode;
 import io.github.emuggie.konfig.schema.TemplateObject;
@@ -270,7 +271,7 @@ public final class KonfigProcessor extends AbstractProcessor {
         Set<String> nestedNames = new LinkedHashSet<>();
         nestedNames.add(simpleName);
         StringBuilder nestedRecords = new StringBuilder();
-        List<String> components = recordComponents(schema.root(), nestedNames, nestedRecords);
+        List<String> components = recordComponents(schema.root(), "", null, schema, nestedNames, nestedRecords);
         source.append("public record ").append(simpleName).append("(").append(String.join(", ", components))
                 .append(") {\n");
         source.append(nestedRecords);
@@ -282,46 +283,105 @@ public final class KonfigProcessor extends AbstractProcessor {
     }
 
     private List<String> recordComponents(
-            TemplateObject object, Set<String> nestedNames, StringBuilder nestedRecords) {
+            TemplateObject object,
+            String path,
+            String elementFormat,
+            TemplateSchema schema,
+            Set<String> nestedNames,
+            StringBuilder nestedRecords) {
         List<String> components = new ArrayList<>();
         for (var field : object.fields().entrySet()) {
-            String componentName = toFieldName(field.getKey());
-            String componentType = typeName(field.getValue(), field.getKey(), nestedNames, nestedRecords);
-            components.add(componentType + " " + componentName);
+            String key = field.getKey();
+            String childPath = path.isEmpty() ? key : path + "." + key;
+            TemplateNode node = field.getValue();
+            String componentType = typeName(node, key, childPath, elementFormat, schema, nestedNames, nestedRecords);
+            String annotation = node instanceof TemplateObject ? "" : keyAnnotation(key, childPath, elementFormat, schema);
+            components.add(annotation + componentType + " " + toFieldName(key));
         }
         return components;
     }
 
+    private String keyAnnotation(String key, String path, String elementFormat, TemplateSchema schema) {
+        if (elementFormat != null) {
+            return annotation(elementFormat) + "(name = " + literal(key) + ") ";
+        }
+        KeyOrigin origin = schema.origins().get(path);
+        if (origin == null) {
+            return "";
+        }
+        if (KonfigEngine.ENV.equals(origin.format())) {
+            return "@io.github.emuggie.konfig.Konfig.SystemEnv(name = " + literal(origin.key()) + ") ";
+        }
+        return annotation(origin.format()) + "(name = " + literal(origin.key()) + ", relative = false) ";
+    }
+
+    private static String annotation(String format) {
+        String name = switch (format) {
+            case "YAML" -> "Yaml";
+            case "JSON" -> "Json";
+            case "TOML" -> "Toml";
+            case "XML" -> "Xml";
+            case "PROPERTIES" -> "Properties";
+            default -> "SystemEnv";
+        };
+        return "@io.github.emuggie.konfig.Konfig." + name;
+    }
+
+    private static String literal(String value) {
+        return "\"" + value.replace("\\", "\\\\").replace("\"", "\\\"") + "\"";
+    }
+
     private String typeName(
-            TemplateNode node, String path, Set<String> nestedNames, StringBuilder nestedRecords) {
+            TemplateNode node,
+            String key,
+            String path,
+            String elementFormat,
+            TemplateSchema schema,
+            Set<String> nestedNames,
+            StringBuilder nestedRecords) {
         if (node instanceof TemplateScalar scalar) {
             return scalarTypeName(scalar.type());
         }
         if (node instanceof TemplateObject object) {
-            String nestedName = uniqueTypeName(toTypeName(path), nestedNames);
-            appendNestedRecord(nestedName, object, nestedNames, nestedRecords);
+            String nestedName = uniqueTypeName(toTypeName(key), key, nestedNames);
+            appendNestedRecord(nestedName, object, path, elementFormat, schema, nestedNames, nestedRecords);
             return nestedName;
         }
         if (node instanceof TemplateCollection collection) {
             TemplateNode element = collection.element();
             String elementType;
             if (element instanceof TemplateObject object) {
-                String nestedName = uniqueTypeName(toTypeName(path) + "Item", nestedNames);
-                appendNestedRecord(nestedName, object, nestedNames, nestedRecords);
+                String nestedName = uniqueTypeName(toTypeName(key) + "Item", key, nestedNames);
+                String format = elementFormat != null ? elementFormat : elementFormat(schema, path);
+                appendNestedRecord(nestedName, object, path + "[]", format, schema, nestedNames, nestedRecords);
                 elementType = nestedName;
             } else if (element instanceof TemplateCollection) {
                 throw new IllegalArgumentException("Nested collections are not supported at '" + path + "'");
             } else {
-                elementType = typeName(element, path, nestedNames, nestedRecords);
+                elementType = typeName(element, key, path, elementFormat, schema, nestedNames, nestedRecords);
             }
             return "java.util.List<" + elementType + ">";
         }
         throw new IllegalStateException("Unsupported template node at '" + path + "'");
     }
 
+    private static String elementFormat(TemplateSchema schema, String path) {
+        KeyOrigin origin = schema.origins().get(path);
+        if (origin == null || KonfigEngine.ENV.equals(origin.format())) {
+            return "YAML";
+        }
+        return origin.format();
+    }
+
     private void appendNestedRecord(
-            String typeName, TemplateObject object, Set<String> nestedNames, StringBuilder nestedRecords) {
-        List<String> components = recordComponents(object, nestedNames, nestedRecords);
+            String typeName,
+            TemplateObject object,
+            String path,
+            String elementFormat,
+            TemplateSchema schema,
+            Set<String> nestedNames,
+            StringBuilder nestedRecords) {
+        List<String> components = recordComponents(object, path, elementFormat, schema, nestedNames, nestedRecords);
         nestedRecords.append("    public record ")
                 .append(typeName)
                 .append("(")
@@ -342,7 +402,7 @@ public final class KonfigProcessor extends AbstractProcessor {
             case DATE -> "java.time.LocalDate";
             case TIME -> "java.time.LocalTime";
             case INSTANT -> "java.time.Instant";
-            case UNKNOWN -> "java.lang.Object";
+            case UNKNOWN -> "java.lang.String";
         };
     }
 
@@ -380,13 +440,12 @@ public final class KonfigProcessor extends AbstractProcessor {
         return isIdentifier(resultName) ? resultName : resultName + "Type";
     }
 
-    private String uniqueTypeName(String name, Set<String> usedNames) {
-        String candidate = name;
-        int suffix = 2;
-        while (!usedNames.add(candidate)) {
-            candidate = name + suffix++;
+    private String uniqueTypeName(String name, String path, Set<String> usedNames) {
+        if (!usedNames.add(name)) {
+            throw new IllegalArgumentException("Generated type name '" + name + "' for template key '" + path
+                    + "' conflicts with another generated type; rename the template key or set className");
         }
-        return candidate;
+        return name;
     }
 
     private boolean isIdentifier(String value) {

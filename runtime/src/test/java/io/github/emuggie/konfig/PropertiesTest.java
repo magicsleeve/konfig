@@ -47,11 +47,6 @@ class PropertiesTest {
             public String toPropertyKey(String propertyName, String delimiter) {
                 return propertyName.replace(".", delimiter);
             }
-
-            @Override
-            public String toPropertyName(String propertyKey, String delimiter) {
-                return propertyKey.replace(delimiter, ".");
-            }
         };
 
         Konfig.ValueObject.Builder<ServerConfig> builder = Konfig.ValueObject.builder(ServerConfig.class);

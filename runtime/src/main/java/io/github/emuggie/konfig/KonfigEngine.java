@@ -1,36 +1,44 @@
 package io.github.emuggie.konfig;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import io.github.emuggie.konfig.configuration.JsonConfiguration;
 import io.github.emuggie.konfig.configuration.PropertiesConfiguration;
 import io.github.emuggie.konfig.configuration.SystemEnvConfiguration;
+import io.github.emuggie.konfig.configuration.TomlConfiguration;
 import io.github.emuggie.konfig.configuration.XmlConfiguration;
 import io.github.emuggie.konfig.configuration.YamlConfiguration;
-import io.github.emuggie.konfig.configuration.TomlConfiguration;
 import io.github.emuggie.konfig.converter.PropertyNameConverter;
+import io.github.emuggie.konfig.converter.SystemEnvNameConverter;
+import io.github.emuggie.konfig.deserializer.JsonDefaultDeserializer;
+import io.github.emuggie.konfig.deserializer.JsonDeserializer;
+import io.github.emuggie.konfig.deserializer.PropertiesDeserializer;
+import io.github.emuggie.konfig.deserializer.SystemEnvDeserializer;
+import io.github.emuggie.konfig.deserializer.TomlDefaultDeserializer;
+import io.github.emuggie.konfig.deserializer.TomlDeserializer;
+import io.github.emuggie.konfig.deserializer.XmlDefaultDeserializer;
+import io.github.emuggie.konfig.deserializer.XmlDeserializer;
+import io.github.emuggie.konfig.deserializer.YamlDeserializer;
+import io.github.emuggie.konfig.schema.TemplateSchema;
 import java.lang.reflect.Array;
-import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
 import java.lang.reflect.Modifier;
 import java.lang.reflect.ParameterizedType;
 import java.lang.reflect.RecordComponent;
 import java.lang.reflect.Type;
-import java.math.BigDecimal;
-import java.math.BigInteger;
-import java.time.Instant;
-import java.time.LocalDate;
-import java.time.LocalDateTime;
-import java.time.LocalTime;
-import java.time.ZoneOffset;
 import java.util.ArrayList;
-import java.util.Arrays;
-import java.util.Date;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.UnaryOperator;
+import org.w3c.dom.Element;
 
 final class KonfigEngine {
+
+    static final String ENV = TemplateSchemaParser.ENV;
+    static final List<String> STRUCTURED_FORMATS = List.of("YAML", "JSON", "TOML", "XML", "PROPERTIES");
 
     private final SystemEnvConfiguration systemEnv;
     private final PropertiesConfiguration properties;
@@ -38,15 +46,6 @@ final class KonfigEngine {
     private final XmlConfiguration xml;
     private final JsonConfiguration json;
     private final TomlConfiguration toml;
-
-    KonfigEngine(
-            SystemEnvConfiguration systemEnv,
-            PropertiesConfiguration properties,
-            YamlConfiguration yaml,
-            XmlConfiguration xml,
-            JsonConfiguration json) {
-        this(systemEnv, properties, yaml, xml, json, TomlConfiguration.DEFAULT);
-    }
 
     KonfigEngine(
             SystemEnvConfiguration systemEnv,
@@ -63,46 +62,114 @@ final class KonfigEngine {
         this.toml = toml;
     }
 
-    Map<String, List<Field>> getSystemEnvNames(Class<?> clazz, String prefix) {
-        Map<String, List<Field>> names = new LinkedHashMap<>();
-        collectSystemEnvNames(clazz, prefix, new ArrayList<>(), new HashSet<>(), names);
-        return names;
+    record Binding(List<Field> path, String propertyPath, FieldKey key, Map<String, String> keys) {
+
+        Field field() {
+            return path.getLast();
+        }
+
+        boolean explicit() {
+            return key != null;
+        }
+
+        boolean custom() {
+            return key != null && key.customDeserializer();
+        }
+
+        String key(String format) {
+            return keys.get(format);
+        }
+
+        boolean accepts(String format, TemplateSchema schema) {
+            String formatKey = keys.get(format);
+            if (formatKey == null) {
+                return false;
+            }
+            return explicit() || schema.isEmpty() || declares(schema, format, formatKey);
+        }
     }
 
-    Map<String, List<Field>> getPropertyPaths(Class<?> clazz) {
-        Map<String, List<Field>> paths = new LinkedHashMap<>();
-        collectPropertyPaths(clazz, "", new ArrayList<>(), new HashSet<>(), paths);
-        return paths;
+    static boolean declares(TemplateSchema schema, String format, String key) {
+        if (ENV.equals(format)) {
+            return schema.environmentVariables().containsKey(key);
+        }
+        return TemplatePath.resolve(schema.formatRoots().get(format), key) != null;
     }
 
-    Map<String, Map<String, List<List<Field>>>> getAnnotatedPaths(Class<?> clazz) {
-        Map<String, Map<String, List<List<Field>>>> paths = new LinkedHashMap<>();
-        collectAnnotatedPaths(clazz, "", new ArrayList<>(), new HashSet<>(), paths);
-        return paths;
+    List<Binding> bindings(Class<?> clazz) {
+        List<Binding> bindings = new ArrayList<>();
+        collectBindings(clazz, "", new ArrayList<>(), new HashSet<>(), bindings);
+        return bindings;
+    }
+
+    private void collectBindings(
+            Class<?> type, String propertyPath, List<Field> path, Set<Class<?>> visiting, List<Binding> bindings) {
+        if (!visiting.add(type)) {
+            throw new IllegalArgumentException("Cyclic property type " + type.getName() + " at " + propertyPath);
+        }
+        for (Field field : propertiesOf(type)) {
+            path.add(field);
+            FieldKey key = FieldKey.of(field);
+            String childPath = propertyPath.isEmpty() ? field.getName() : propertyPath + "." + field.getName();
+            if (isLeaf(field.getType()) || (key != null && key.customDeserializer())) {
+                bindings.add(new Binding(List.copyOf(path), childPath, key, keysOf(key, field, propertyPath)));
+            } else if (key == null) {
+                collectBindings(field.getType(), childPath, path, visiting, bindings);
+            }
+            path.removeLast();
+        }
+        visiting.remove(type);
+    }
+
+    private Map<String, String> keysOf(FieldKey key, Field field, String parentPath) {
+        if (key != null) {
+            return Map.of(key.format(), annotatedKey(key, field, parentPath));
+        }
+        String propertyPath = parentPath.isEmpty() ? field.getName() : parentPath + "." + field.getName();
+        Map<String, String> keys = new LinkedHashMap<>();
+        for (String format : STRUCTURED_FORMATS) {
+            keys.put(format, toTemplateKey(format, propertyPath));
+        }
+        keys.put(ENV, environmentName("", propertyPath));
+        return keys;
+    }
+
+    String annotatedKey(FieldKey key, Field field, String parentPropertyName) {
+        if (key.environment()) {
+            if (key.namedExplicitly()) {
+                return key.name();
+            }
+            String delimiter = systemEnv.delimiter();
+            String path = parentPropertyName.isEmpty()
+                    ? field.getName()
+                    : parentPropertyName.replace(".", delimiter) + delimiter + field.getName();
+            SystemEnvNameConverter converter = key.customConverter()
+                    ? key.systemEnvNameConverter()
+                    : systemEnv.converter();
+            return converter.toSystemEnvName(path, delimiter);
+        }
+        String ownKey;
+        if (key.namedExplicitly()) {
+            ownKey = key.name();
+        } else if (key.customConverter()) {
+            ownKey = key.propertyNameConverter().toPropertyKey(field.getName(), ".");
+        } else {
+            ownKey = toTemplateKey(key.format(), field.getName());
+        }
+        if (!key.relative() || parentPropertyName.isEmpty()) {
+            return ownKey;
+        }
+        return toTemplateKey(key.format(), parentPropertyName) + "." + ownKey;
     }
 
     String toTemplateKey(String format, String propertyName) {
-        if (propertyName.isEmpty()) {
-            return propertyName;
-        }
-        PropertyNameConverter converter = converterOf(format);
-        return converter == null ? propertyName : converter.toPropertyKey(propertyName, ".");
+        return propertyName.isEmpty() ? propertyName : converterOf(format).toPropertyKey(propertyName, ".");
     }
 
-    String fromTemplateKey(String format, String templateKey) {
-        PropertyNameConverter converter = converterOf(format);
-        return converter == null ? templateKey : converter.toPropertyName(templateKey, ".");
-    }
-
-    String toEnvironmentPropertyName(String name) {
-        String propertyName = systemEnv.toPropertyName(name);
+    String environmentName(String prefix, String propertyPath) {
         String delimiter = systemEnv.delimiter();
-        return delimiter.isEmpty() ? propertyName : propertyName.replace(delimiter, ".");
-    }
-
-    String toRawPropertiesKey(String key) {
-        String delimiter = properties.delimiter();
-        return delimiter.isEmpty() || ".".equals(delimiter) ? key : key.replace(delimiter, ".");
+        String path = delimiter.isEmpty() ? propertyPath : propertyPath.replace(".", delimiter);
+        return systemEnv.toSystemEnvName(prefix.isEmpty() ? path : prefix + delimiter + path);
     }
 
     private PropertyNameConverter converterOf(String format) {
@@ -112,224 +179,268 @@ final class KonfigEngine {
             case "TOML" -> toml.converter();
             case "XML" -> xml.converter();
             case "PROPERTIES" -> properties.converter();
-            default -> null;
+            default -> throw new IllegalArgumentException("Unsupported format " + format);
         };
     }
 
-    String toPropertyName(String key) {
-        return properties.toPropertyName(key);
-    }
-
-    String toXmlPropertyName(String key) {
-        return xml.toPropertyName(key);
-    }
-
-    String toYamlPropertyName(String key) {
-        return yaml.toPropertyName(key);
-    }
-
-    String toJsonPropertyName(String key) {
-        return json.toPropertyName(key);
-    }
-
-    String toTomlPropertyName(String key) {
-        return toml.toPropertyName(key);
-    }
-
-    String toIndexedSystemEnvPropertyName(String key, String prefix) {
-        String delimiter = systemEnv.delimiter();
-        String propertyKey = systemEnv.toPropertyName(key);
-        String prefixKey = systemEnv.toPropertyName(systemEnv.toSystemEnvName(prefix));
-        if (!prefixKey.isEmpty()) {
-            String prefixWithDelimiter = prefixKey + delimiter;
-            if (!propertyKey.startsWith(prefixWithDelimiter)) {
-                return null;
-            }
-            propertyKey = propertyKey.substring(prefixWithDelimiter.length());
+    ValueConverter valueConverter(String format) {
+        if (ENV.equals(format)) {
+            return new ValueConverter(UnaryOperator.identity());
         }
-        return delimiter.isEmpty() ? propertyKey : propertyKey.replace(delimiter, ".");
+        PropertyNameConverter converter = converterOf(format);
+        return new ValueConverter(name -> converter.toPropertyKey(name, "."));
     }
 
-    Map<String, String> getIndexedSystemEnvPropertyNames(
-            Class<?> clazz, String prefix, Set<String> environmentNames) {
-        Map<String, String> names = new LinkedHashMap<>();
-        String delimiter = systemEnv.delimiter();
-        if (delimiter.isEmpty()) {
-            return names;
-        }
-        for (Map.Entry<String, List<Field>> entry : getPropertyPaths(clazz).entrySet()) {
-            Field collectionField = entry.getValue().getLast();
-            Class<?> elementType = collectionElementType(collectionField);
-            if (elementType == null || elementType.getPackageName().startsWith("java.")) {
+    void applyStructured(
+            Class<?> clazz,
+            String format,
+            StructuredConfigurationLoader.SourceDocument document,
+            TemplateSchema schema,
+            Map<List<Field>, Object> values) {
+        List<Binding> bindings = bindings(clazz);
+        TemplateValueValidator.Exemptions exemptions = exemptions(bindings, format, schema);
+        document.values().forEach((key, value) ->
+                TemplateValueValidator.validate(schema, format, key, value, exemptions));
+        for (Binding binding : bindings) {
+            if (!binding.accepts(format, schema)) {
                 continue;
             }
-
-            String collectionPropertyName = entry.getKey().replace(".", delimiter);
-            String environmentPrefix = prefix.isEmpty()
-                    ? collectionPropertyName
-                    : prefix + delimiter + collectionPropertyName;
-            String encodedPrefix = systemEnv.toSystemEnvName(environmentPrefix) + delimiter;
-            for (String environmentName : environmentNames) {
-                if (!environmentName.startsWith(encodedPrefix)) {
-                    continue;
-                }
-                String suffix = environmentName.substring(encodedPrefix.length());
-                int delimiterIndex = suffix.indexOf(delimiter);
-                if (delimiterIndex < 1) {
-                    continue;
-                }
-                String indexText = suffix.substring(0, delimiterIndex);
-                if (!indexText.chars().allMatch(Character::isDigit)) {
-                    continue;
-                }
-                String itemPropertyName = suffix.substring(delimiterIndex + delimiter.length());
-                for (String itemPath : getPropertyPaths(elementType).keySet()) {
-                    String encodedItemPath = systemEnv.toSystemEnvName(itemPath.replace(".", delimiter));
-                    if (itemPropertyName.equals(encodedItemPath)) {
-                        names.put(environmentName, entry.getKey() + "." + indexText + "." + itemPath);
-                        break;
-                    }
-                }
+            String key = binding.key(format);
+            if (!hasValueAt(document.values().keySet(), key)) {
+                continue;
+            }
+            Object node = NativeNodes.find(document.root(), key);
+            if (node != NativeNodes.MISSING) {
+                put(values, binding, fieldValue(binding, format, key, node));
             }
         }
-        return names;
     }
 
-    void putPropertyValue(
-            Map<String, List<Field>> propertyPaths,
-            Map<List<Field>, Object> values,
-            String propertyName,
-            Object value) {
-        List<Field> directPath = propertyPaths.get(propertyName);
-        if (directPath != null) {
-            values.put(directPath, value);
+    void applyProperties(
+            Class<?> clazz, java.util.Properties loaded, TemplateSchema schema, Map<List<Field>, Object> values) {
+        Map<String, String> source = new LinkedHashMap<>();
+        loaded.stringPropertyNames().forEach(name -> source.put(
+                TemplateSchemaParser.normalizePropertyName(name, properties.delimiter()), loaded.getProperty(name)));
+        applyProperties(clazz, source, schema, values);
+    }
+
+    private void applyProperties(
+            Class<?> clazz, Map<String, String> source, TemplateSchema schema, Map<List<Field>, Object> values) {
+        String format = "PROPERTIES";
+        List<Binding> bindings = bindings(clazz);
+        TemplateValueValidator.Exemptions exemptions = exemptions(bindings, format, schema);
+        source.forEach((key, value) -> TemplateValueValidator.validate(schema, format, key, value, exemptions));
+        for (Binding binding : bindings) {
+            if (!binding.accepts(format, schema)) {
+                continue;
+            }
+            String key = binding.key(format);
+            Object node = propertiesNode(source, key);
+            if (node != null) {
+                put(values, binding, fieldValue(binding, format, key, node));
+            }
+        }
+    }
+
+    void applyEnvironment(
+            Class<?> clazz,
+            Map<String, String> environment,
+            String prefix,
+            TemplateSchema schema,
+            Map<List<Field>, Object> values) {
+        for (Binding binding : bindings(clazz)) {
+            if (!binding.accepts(ENV, schema)) {
+                continue;
+            }
+            String name = binding.explicit() ? binding.key(ENV) : environmentName(prefix, binding.propertyPath());
+            Object node = environmentNode(environment, binding, name, prefix);
+            if (node == null) {
+                continue;
+            }
+            if (node instanceof String text) {
+                TemplateValueValidator.validateEnvironment(schema, binding.key(ENV), text);
+            }
+            put(values, binding, fieldValue(binding, ENV, name, node));
+        }
+    }
+
+    private TemplateValueValidator.Exemptions exemptions(
+            List<Binding> bindings, String format, TemplateSchema schema) {
+        Set<String> mapKeys = new LinkedHashSet<>();
+        Set<String> customKeys = new LinkedHashSet<>();
+        for (Binding binding : bindings) {
+            if (!binding.accepts(format, schema)) {
+                continue;
+            }
+            if (binding.custom()) {
+                customKeys.add(binding.key(format));
+            } else if (isMapField(binding.field())) {
+                mapKeys.add(binding.key(format));
+            }
+        }
+        return new TemplateValueValidator.Exemptions(mapKeys, customKeys);
+    }
+
+    private static boolean hasValueAt(Set<String> keys, String key) {
+        return keys.contains(key) || keys.stream().anyMatch(candidate -> candidate.startsWith(key + "."));
+    }
+
+    private static Object propertiesNode(Map<String, String> source, String key) {
+        if (source.containsKey(key)) {
+            return source.get(key);
+        }
+        Map<String, Object> root = new LinkedHashMap<>();
+        source.forEach((name, value) -> {
+            if (name.startsWith(key + ".")) {
+                String[] rest = name.substring(key.length() + 1).split("\\.", -1);
+                String[] segments = new String[rest.length + 1];
+                segments[0] = "value";
+                System.arraycopy(rest, 0, segments, 1, rest.length);
+                TemplateSchemaParser.putTreeSegment(root, segments, 0, value);
+            }
+        });
+        return root.get("value");
+    }
+
+    private Object environmentNode(Map<String, String> environment, Binding binding, String name, String prefix) {
+        if (environment.containsKey(name)) {
+            return environment.get(name);
+        }
+        Field field = binding.field();
+        String delimiter = systemEnv.delimiter();
+        if (isMapField(field)) {
+            Map<String, Object> entries = new LinkedHashMap<>();
+            String entryPrefix = name + delimiter;
+            environment.forEach((candidate, value) -> {
+                if (!delimiter.isEmpty() && candidate.startsWith(entryPrefix)) {
+                    entries.put(candidate.substring(entryPrefix.length()), value);
+                }
+            });
+            return entries.isEmpty() ? null : entries;
+        }
+        if (!isCollectionField(field)) {
+            return null;
+        }
+        Class<?> elementType = collectionElementType(field);
+        List<String> itemPaths = elementType == null || isLeaf(elementType) ? List.of() : itemPaths(elementType);
+        List<Object> items = new ArrayList<>();
+        for (int index = 0; ; index++) {
+            if (itemPaths.isEmpty()) {
+                String itemName = itemName(binding, name, prefix, index, null);
+                if (!environment.containsKey(itemName)) {
+                    break;
+                }
+                items.add(environment.get(itemName));
+                continue;
+            }
+            Map<String, Object> item = new LinkedHashMap<>();
+            for (String itemPath : itemPaths) {
+                String itemName = itemName(binding, name, prefix, index, itemPath);
+                if (environment.containsKey(itemName)) {
+                    TemplateSchemaParser.putTreeSegment(item, itemPath.split("\\.", -1), 0, environment.get(itemName));
+                }
+            }
+            if (item.isEmpty()) {
+                break;
+            }
+            items.add(item);
+        }
+        return items.isEmpty() ? null : items;
+    }
+
+    private String itemName(Binding binding, String name, String prefix, int index, String itemPath) {
+        String suffix = itemPath == null ? String.valueOf(index) : index + "." + itemPath;
+        if (!binding.explicit()) {
+            return environmentName(prefix, binding.propertyPath() + "." + suffix);
+        }
+        String delimiter = systemEnv.delimiter();
+        return name + delimiter + systemEnv.toSystemEnvName(suffix.replace(".", delimiter));
+    }
+
+    private static List<String> itemPaths(Class<?> type) {
+        List<String> paths = new ArrayList<>();
+        collectItemPaths(type, "", paths, new HashSet<>());
+        return paths;
+    }
+
+    private static void collectItemPaths(Class<?> type, String prefix, List<String> paths, Set<Class<?>> visiting) {
+        if (!visiting.add(type)) {
             return;
         }
-
-        for (Map.Entry<String, List<Field>> entry : propertyPaths.entrySet()) {
-            Field field = entry.getValue().getLast();
-            if (!isCollectionField(field)) {
-                continue;
-            }
-            String prefix = entry.getKey() + ".";
-            if (!propertyName.startsWith(prefix)) {
-                continue;
-            }
-            String[] segments = propertyName.substring(prefix.length()).split("\\.", -1);
-            int index;
-            try {
-                index = Integer.parseInt(segments[0]);
-            } catch (NumberFormatException exception) {
-                throw new IllegalArgumentException("Expected a numeric index in property " + propertyName, exception);
-            }
-            if (index < 0 || index > 10000) {
-                throw new IllegalArgumentException("Collection index is out of range in property " + propertyName);
-            }
-
-            List<Object> items = new ArrayList<>();
-            Object existing = values.get(entry.getValue());
-            if (existing instanceof List<?> existingItems) {
-                items.addAll(existingItems);
-            } else if (existing != null) {
-                throw new IllegalArgumentException("Cannot mix indexed and scalar values for " + entry.getKey());
-            }
-            while (items.size() <= index) {
-                items.add(null);
-            }
-            if (segments.length == 1) {
-                items.set(index, value);
+        for (Field field : propertiesOf(type)) {
+            String path = prefix.isEmpty() ? field.getName() : prefix + "." + field.getName();
+            if (isLeaf(field.getType())) {
+                paths.add(path);
             } else {
-                Object item = items.get(index);
-                Map<String, Object> itemProperties;
-                if (item == null) {
-                    itemProperties = new LinkedHashMap<>();
-                } else if (item instanceof Map<?, ?> existingProperties) {
-                    itemProperties = new LinkedHashMap<>();
-                    existingProperties.forEach((key, nestedValue) ->
-                            itemProperties.put((String) key, nestedValue));
-                } else {
-                    throw new IllegalArgumentException("Cannot mix indexed and scalar values for " + propertyName);
-                }
-                putNestedProperty(itemProperties, segments, 1, value);
-                items.set(index, itemProperties);
+                collectItemPaths(field.getType(), path, paths, visiting);
             }
-            values.put(entry.getValue(), items);
+        }
+        visiting.remove(type);
+    }
+
+    private void put(Map<List<Field>, Object> values, Binding binding, Object value) {
+        Object existing = values.get(binding.path());
+        if (!binding.custom() && isMapField(binding.field())
+                && existing instanceof Map<?, ?> existingEntries && value instanceof Map<?, ?> entries) {
+            Map<Object, Object> merged = new LinkedHashMap<>(existingEntries);
+            merged.putAll(entries);
+            values.put(binding.path(), merged);
             return;
         }
+        values.put(binding.path(), value);
     }
 
-    private void collectPropertyPaths(
-            Class<?> type, String propertyName, List<Field> path, Set<Class<?>> visiting, Map<String, List<Field>> names) {
-        if (!visiting.add(type)) {
-            throw new IllegalArgumentException("Cyclic property type " + type.getName() + " at " + propertyName);
+    private Object fieldValue(Binding binding, String format, String key, Object node) {
+        if (binding.custom()) {
+            return deserialize(binding, key, node);
         }
-        for (Field field : propertiesOf(type)) {
-            if (FieldKey.isAnnotated(field)) {
-                continue;
-            }
-            String childName = propertyName.isEmpty() ? field.getName() : propertyName + "." + field.getName();
-            path.add(field);
-            if (isLeaf(field.getType())) {
-                names.put(childName, List.copyOf(path));
-            } else {
-                collectPropertyPaths(field.getType(), childName, path, visiting, names);
-            }
-            path.removeLast();
+        Object value = switch (format) {
+            case "JSON" -> JsonDefaultDeserializer.INSTANCE.deserialize((JsonNode) node);
+            case "TOML" -> TomlDefaultDeserializer.INSTANCE.deserialize(node);
+            case "XML" -> node instanceof NativeNodes.RepeatedElements repeated
+                    ? repeated.elements().stream().map(XmlDefaultDeserializer.INSTANCE::deserialize).toList()
+                    : XmlDefaultDeserializer.INSTANCE.deserialize((Element) node);
+            default -> node;
+        };
+        try {
+            return valueConverter(format).convert(value, binding.field());
+        } catch (RuntimeException exception) {
+            throw new IllegalArgumentException("Unable to convert " + format + " value at key '" + key + "' to "
+                    + binding.field().getType().getName() + ": " + exception.getMessage(), exception);
         }
-        visiting.remove(type);
     }
 
-    private void collectSystemEnvNames(
-            Class<?> type, String propertyName, List<Field> path, Set<Class<?>> visiting, Map<String, List<Field>> names) {
-        if (!visiting.add(type)) {
-            throw new IllegalArgumentException("Cyclic property type " + type.getName() + " at " + propertyName);
+    private Object deserialize(Binding binding, String key, Object node) {
+        Object deserializer = binding.key().deserializerInstance();
+        Object value;
+        try {
+            value = switch (deserializer) {
+                case JsonDeserializer<?> jsonDeserializer -> jsonDeserializer.deserialize((JsonNode) node);
+                case YamlDeserializer<?> yamlDeserializer -> yamlDeserializer.deserialize(node);
+                case TomlDeserializer<?> tomlDeserializer -> tomlDeserializer.deserialize(node);
+                case XmlDeserializer<?> xmlDeserializer -> xmlDeserializer.deserialize(
+                        node instanceof NativeNodes.RepeatedElements repeated ? repeated.parent() : (Element) node);
+                case PropertiesDeserializer<?> propertiesDeserializer -> propertiesDeserializer.deserialize(node);
+                case SystemEnvDeserializer<?> environmentDeserializer ->
+                        environmentDeserializer.deserialize((String) node);
+                default -> throw new IllegalArgumentException(
+                        deserializer.getClass().getName() + " is not a Konfig deserializer");
+            };
+        } catch (RuntimeException exception) {
+            throw new IllegalArgumentException("Unable to deserialize " + binding.key().format() + " value at key '"
+                    + key + "' with " + deserializer.getClass().getName(), exception);
         }
-        for (Field field : propertiesOf(type)) {
-            if (FieldKey.isAnnotated(field)) {
-                continue;
-            }
-            String childName = propertyName.isEmpty()
-                    ? field.getName()
-                    : propertyName + systemEnv.delimiter() + field.getName();
-            path.add(field);
-            if (isLeaf(field.getType())) {
-                names.put(systemEnv.toSystemEnvName(childName), List.copyOf(path));
-            } else {
-                collectSystemEnvNames(field.getType(), childName, path, visiting, names);
-            }
-            path.removeLast();
+        Field field = binding.field();
+        if (value != null && !boxed(field.getType()).isInstance(value)) {
+            throw new IllegalArgumentException(deserializer.getClass().getName() + " returned "
+                    + value.getClass().getName() + " for " + field.getDeclaringClass().getName() + "."
+                    + field.getName() + " of type " + field.getType().getName());
         }
-        visiting.remove(type);
-    }
-
-    private void collectAnnotatedPaths(
-            Class<?> type,
-            String propertyName,
-            List<Field> path,
-            Set<Class<?>> visiting,
-            Map<String, Map<String, List<List<Field>>>> paths) {
-        if (!visiting.add(type)) {
-            throw new IllegalArgumentException("Cyclic property type " + type.getName() + " at " + propertyName);
+        if (value == null && field.getType().isPrimitive()) {
+            throw new IllegalArgumentException(deserializer.getClass().getName() + " returned null for primitive "
+                    + field.getDeclaringClass().getName() + "." + field.getName());
         }
-        for (Field field : propertiesOf(type)) {
-            path.add(field);
-            FieldKey key = FieldKey.of(field);
-            if (key != null) {
-                if (isLeaf(field.getType())) {
-                    String templateKey = key.environment()
-                            ? key.name()
-                            : key.templateKey(toTemplateKey(key.format(), propertyName));
-                    paths.computeIfAbsent(key.format(), ignored -> new LinkedHashMap<>())
-                            .computeIfAbsent(templateKey, ignored -> new ArrayList<>())
-                            .add(List.copyOf(path));
-                }
-            } else if (!isLeaf(field.getType())) {
-                String childName = propertyName.isEmpty() ? field.getName() : propertyName + "." + field.getName();
-                collectAnnotatedPaths(field.getType(), childName, path, visiting, paths);
-            }
-            path.removeLast();
-        }
-        visiting.remove(type);
+        return value;
     }
 
     <T> T instantiate(Class<T> type, List<Field> path, Map<List<Field>, Object> values)
@@ -339,56 +450,17 @@ final class KonfigEngine {
         for (Field field : fields) {
             List<Field> childPath = new ArrayList<>(path);
             childPath.add(field);
-            if (!isLeaf(field.getType())) {
+            if (values.containsKey(childPath)) {
+                resolved.put(field, values.get(childPath));
+            } else if (!isValueField(field)) {
                 resolved.put(field, instantiate(field.getType(), childPath, values));
-            } else if (values.containsKey(childPath)) {
-                resolved.put(field, convert(values.get(childPath), field));
             }
         }
-        return createInstance(type, fields, resolved);
+        return ValueConverter.createInstance(type, fields, resolved);
     }
 
-    private Object instantiateFromMap(Class<?> type, Map<?, ?> source) throws ReflectiveOperationException {
-        List<Field> fields = propertiesOf(type);
-        Map<Field, Object> resolved = new LinkedHashMap<>();
-        for (Field field : fields) {
-            if (!source.containsKey(field.getName())) {
-                continue;
-            }
-            Object value = source.get(field.getName());
-            if (isLeaf(field.getType())) {
-                resolved.put(field, convert(value, field));
-            } else if (value instanceof Map<?, ?> nested) {
-                resolved.put(field, instantiateFromMap(field.getType(), nested));
-            } else {
-                throw new IllegalArgumentException("Expected a mapping for property " + field.getName());
-            }
-        }
-        return createInstance(type, fields, resolved);
-    }
-
-    private <T> T createInstance(Class<T> type, List<Field> fields, Map<Field, Object> resolved)
-            throws ReflectiveOperationException {
-        if (type.isRecord()) {
-            Class<?>[] parameterTypes = new Class<?>[fields.size()];
-            Object[] arguments = new Object[fields.size()];
-            for (int i = 0; i < fields.size(); i++) {
-                Field field = fields.get(i);
-                parameterTypes[i] = field.getType();
-                arguments[i] = resolved.containsKey(field) ? resolved.get(field) : defaultValue(field.getType());
-            }
-            Constructor<T> constructor = type.getDeclaredConstructor(parameterTypes);
-            constructor.setAccessible(true);
-            return constructor.newInstance(arguments);
-        }
-        Constructor<T> constructor = type.getDeclaredConstructor();
-        constructor.setAccessible(true);
-        T instance = constructor.newInstance();
-        for (Map.Entry<Field, Object> entry : resolved.entrySet()) {
-            entry.getKey().setAccessible(true);
-            entry.getKey().set(instance, entry.getValue());
-        }
-        return instance;
+    static boolean isValueField(Field field) {
+        return isLeaf(field.getType()) || FieldKey.hasCustomDeserializer(field);
     }
 
     static List<Field> propertiesOf(Class<?> type) {
@@ -422,6 +494,10 @@ final class KonfigEngine {
                 || type.getPackageName().startsWith("java.");
     }
 
+    static boolean isMapField(Field field) {
+        return Map.class.isAssignableFrom(field.getType());
+    }
+
     static boolean isCollectionField(Field field) {
         return field.getType().isArray() || List.class.isAssignableFrom(field.getType());
     }
@@ -437,154 +513,30 @@ final class KonfigEngine {
         return null;
     }
 
-    private void putNestedProperty(Map<String, Object> target, String[] path, int offset, Object value) {
-        Map<String, Object> current = target;
-        for (int i = offset; i < path.length - 1; i++) {
-            Object child = current.get(path[i]);
-            if (child instanceof Map<?, ?> nested) {
-                @SuppressWarnings("unchecked")
-                Map<String, Object> nestedProperties = (Map<String, Object>) nested;
-                current = nestedProperties;
-            } else {
-                Map<String, Object> nestedProperties = new LinkedHashMap<>();
-                current.put(path[i], nestedProperties);
-                current = nestedProperties;
-            }
-        }
-        current.put(path[path.length - 1], value);
-    }
-
-    private Object defaultValue(Class<?> type) {
-        return type.isPrimitive() ? Array.get(Array.newInstance(type, 1), 0) : null;
-    }
-
-    private Object convert(Object value, Field field) {
-        return convert(value, field.getType(), field.getGenericType());
-    }
-
-    @SuppressWarnings({"unchecked", "rawtypes"})
-    private Object convert(Object value, Class<?> type, Type genericType) {
-        if (value == null) {
-            if (type.isPrimitive()) {
-                throw new IllegalArgumentException("Cannot assign null to " + type.getName());
-            }
+    static Type mapValueType(Type genericType) {
+        if (!(genericType instanceof ParameterizedType parameterizedType)
+                || parameterizedType.getActualTypeArguments().length != 2
+                || parameterizedType.getActualTypeArguments()[0] != String.class) {
             return null;
         }
-        if (type.isArray()) {
-            List<?> items = collectionValues(value);
-            Class<?> componentType = type.getComponentType();
-            Object array = Array.newInstance(componentType, items.size());
-            for (int i = 0; i < items.size(); i++) {
-                Array.set(array, i, convert(items.get(i), componentType, componentType));
-            }
-            return array;
-        }
-        if (List.class.isAssignableFrom(type)) {
-            if (!type.isAssignableFrom(ArrayList.class)) {
-                throw new IllegalArgumentException("Unsupported list type " + type.getName());
-            }
-            if (!(genericType instanceof ParameterizedType parameterizedType)
-                    || !(parameterizedType.getActualTypeArguments()[0] instanceof Class<?> elementType)) {
-                throw new IllegalArgumentException("List properties must declare a concrete element type");
-            }
-            List<Object> result = new ArrayList<>();
-            for (Object item : collectionValues(value)) {
-                result.add(convert(item, elementType, elementType));
-            }
-            return result;
-        }
-        if (value instanceof Map<?, ?> mapping) {
-            if (Map.class.isAssignableFrom(type)) {
-                throw new IllegalArgumentException("Map properties are not supported");
-            }
-            try {
-                return instantiateFromMap(type, mapping);
-            } catch (ReflectiveOperationException exception) {
-                throw new IllegalArgumentException("Unable to create property type " + type.getName(), exception);
-            }
-        }
-        if (value instanceof List<?>) {
-            throw new IllegalArgumentException("Cannot convert a collection to " + type.getName());
-        }
-        if (value instanceof Date date) {
-            if (type == Instant.class) {
-                return date.toInstant();
-            }
-            if (type == LocalDateTime.class) {
-                return LocalDateTime.ofInstant(date.toInstant(), ZoneOffset.UTC);
-            }
-            if (type == LocalDate.class) {
-                return date.toInstant().atOffset(ZoneOffset.UTC).toLocalDate();
-            }
-            if (type == LocalTime.class) {
-                return date.toInstant().atOffset(ZoneOffset.UTC).toLocalTime();
-            }
-        }
-        String text = value instanceof String string ? string : String.valueOf(value);
-        if (type == String.class || type == CharSequence.class || type == Object.class) {
-            return text;
-        }
-        if (type == boolean.class || type == Boolean.class) {
-            return Boolean.parseBoolean(text);
-        }
-        if (type == char.class || type == Character.class) {
-            if (text.length() != 1) {
-                throw new IllegalArgumentException("Cannot convert '" + text + "' to " + type.getName());
-            }
-            return text.charAt(0);
-        }
-        if (type == byte.class || type == Byte.class) {
-            return Byte.parseByte(text);
-        }
-        if (type == short.class || type == Short.class) {
-            return Short.parseShort(text);
-        }
-        if (type == int.class || type == Integer.class) {
-            return Integer.parseInt(text);
-        }
-        if (type == long.class || type == Long.class) {
-            return Long.parseLong(text);
-        }
-        if (type == float.class || type == Float.class) {
-            return Float.parseFloat(text);
-        }
-        if (type == double.class || type == Double.class) {
-            return Double.parseDouble(text);
-        }
-        if (type == BigDecimal.class) {
-            return new BigDecimal(text);
-        }
-        if (type == BigInteger.class) {
-            return new BigInteger(text);
-        }
-        if (type == LocalDateTime.class) {
-            return LocalDateTime.parse(text);
-        }
-        if (type == LocalDate.class) {
-            return LocalDate.parse(text);
-        }
-        if (type == LocalTime.class) {
-            return LocalTime.parse(text);
-        }
-        if (type == Instant.class) {
-            return Instant.parse(text);
-        }
-        if (type.isEnum()) {
-            return Enum.valueOf((Class<? extends Enum>) type, text);
-        }
-        throw new IllegalArgumentException("Unsupported property type " + type.getName());
+        Type valueType = parameterizedType.getActualTypeArguments()[1];
+        return rawType(valueType) == null ? null : valueType;
     }
 
-    private List<?> collectionValues(Object value) {
-        if (value instanceof List<?> items) {
-            return items;
+    static Class<?> rawType(Type type) {
+        if (type instanceof Class<?> clazz) {
+            return clazz;
         }
-        if (value instanceof String string) {
-            if (string.isEmpty()) {
-                return List.of();
-            }
-            return Arrays.stream(string.split(",", -1)).map(String::trim).toList();
+        if (type instanceof ParameterizedType parameterizedType && parameterizedType.getRawType() instanceof Class<?> clazz) {
+            return clazz;
         }
-        throw new IllegalArgumentException("Expected a sequence or comma-separated value");
+        return null;
+    }
+
+    static Class<?> boxed(Class<?> type) {
+        if (!type.isPrimitive()) {
+            return type;
+        }
+        return Array.get(Array.newInstance(type, 1), 0).getClass();
     }
 }

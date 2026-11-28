@@ -21,8 +21,4 @@ public record PropertiesConfiguration(String delimiter, PropertyNameConverter co
     public String toPropertyKey(String propertyName) {
         return converter.toPropertyKey(propertyName, delimiter);
     }
-
-    public String toPropertyName(String propertyKey) {
-        return converter.toPropertyName(propertyKey, delimiter);
-    }
 }

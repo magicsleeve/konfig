@@ -5,10 +5,10 @@ plugins {
 
 dependencies {
     api("jakarta.validation:jakarta.validation-api:3.0.2")
-    implementation("com.fasterxml.jackson.core:jackson-databind:2.18.3")
+    api("com.fasterxml.jackson.core:jackson-databind:2.18.3")
     implementation("org.hibernate.validator:hibernate-validator:8.0.2.Final")
     implementation("org.yaml:snakeyaml:2.4")
-    implementation("org.tomlj:tomlj:1.1.1")
+    api("org.tomlj:tomlj:1.1.1")
     testImplementation("org.junit.jupiter:junit-jupiter:5.11.4")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher:1.11.4")
     runtimeOnly("org.glassfish:jakarta.el:4.0.2")

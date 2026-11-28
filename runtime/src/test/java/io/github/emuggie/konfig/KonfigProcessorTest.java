@@ -101,7 +101,10 @@ class KonfigProcessorTest {
         Path generatedSource = generatedOutput.resolve("fixture/konfig/AppConfig.java");
         assertTrue(Files.exists(generatedSource));
         String generated = Files.readString(generatedSource);
-        assertTrue(generated.contains("java.lang.String serviceName"));
+        assertTrue(generated.contains(
+                "@io.github.emuggie.konfig.Konfig.Yaml(name = \"serviceName\", relative = false) java.lang.String serviceName"));
+        assertTrue(generated.contains(
+                "@io.github.emuggie.konfig.Konfig.SystemEnv(name = \"SERVER_PORT\") java.lang.Integer port"));
         assertTrue(generated.contains("java.util.List<ServersItem> servers"));
         assertTrue(generated.contains("java.lang.Integer port"));
         assertTrue(generated.contains("java.lang.Boolean enabled"));
@@ -204,6 +207,41 @@ class KonfigProcessorTest {
         assertEquals(0, result.exitCode(), result.output());
         assertTrue(Files.exists(tempDir.resolve("app-classes/fixture/konfig/Spec.class")));
         assertTrue(Files.exists(tempDir.resolve("app-classes/fixture/models/AppConfig.class")));
+    }
+
+    @Test
+    void rejectsGeneratedTypeNameConflicts() throws Exception {
+        CompilationResult result = processSpec("""
+                package fixture;
+                import io.github.emuggie.konfig.Konfig;
+                @Konfig.Configuration
+                public class Spec {
+                    public Konfig.ValueObject<?> catalog() {
+                        return Konfig.ValueObject.builder().template("templates/naming/catalog.yaml").build();
+                    }
+                }
+                """);
+
+        assertNotEquals(0, result.exitCode());
+        assertTrue(result.output().contains("Generated type name 'Catalog' for template key 'catalog' conflicts"));
+    }
+
+    @Test
+    void generatesStringComponentsForNullTemplateValues() throws Exception {
+        CompilationResult result = processSpec("""
+                package fixture;
+                import io.github.emuggie.konfig.Konfig;
+                @Konfig.Configuration
+                public class Spec {
+                    public Konfig.ValueObject<?> appConfig() {
+                        return Konfig.ValueObject.builder().template("templates/defaults/app.yaml").build();
+                    }
+                }
+                """);
+
+        assertEquals(0, result.exitCode(), result.output());
+        String generated = Files.readString(tempDir.resolve("app-classes/fixture/konfig/AppConfig.java"));
+        assertTrue(generated.contains("java.lang.String description"));
     }
 
     private CompilationResult processSpec(String specSourceText) throws Exception {

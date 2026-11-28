@@ -45,10 +45,6 @@ record TemplatePath(TemplateNode node, String canonicalPath) {
         return null;
     }
 
-    static boolean isValue(TemplateNode node) {
-        return !(node instanceof TemplateObject);
-    }
-
     private static String join(String canonical, String segment) {
         return canonical.isEmpty() ? segment : canonical + "." + segment;
     }

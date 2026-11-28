@@ -1,0 +1,6 @@
+name: default-name
+port: 8080
+createdAt: DateTime
+description: null
+tags:
+  - default

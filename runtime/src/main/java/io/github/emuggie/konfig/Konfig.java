@@ -8,6 +8,24 @@ import io.github.emuggie.konfig.configuration.YamlConfiguration;
 import io.github.emuggie.konfig.configuration.TomlConfiguration;
 import io.github.emuggie.konfig.converter.PropertyNameConverter;
 import io.github.emuggie.konfig.converter.SystemEnvNameConverter;
+import io.github.emuggie.konfig.converter.JsonDefaultConverter;
+import io.github.emuggie.konfig.converter.PropertiesDefaultConverter;
+import io.github.emuggie.konfig.converter.SystemEnvDefaultConverter;
+import io.github.emuggie.konfig.converter.TomlDefaultConverter;
+import io.github.emuggie.konfig.converter.XmlDefaultConverter;
+import io.github.emuggie.konfig.converter.YamlDefaultConverter;
+import io.github.emuggie.konfig.deserializer.JsonDefaultDeserializer;
+import io.github.emuggie.konfig.deserializer.JsonDeserializer;
+import io.github.emuggie.konfig.deserializer.PropertiesDefaultDeserializer;
+import io.github.emuggie.konfig.deserializer.PropertiesDeserializer;
+import io.github.emuggie.konfig.deserializer.SystemEnvDefaultDeserializer;
+import io.github.emuggie.konfig.deserializer.SystemEnvDeserializer;
+import io.github.emuggie.konfig.deserializer.TomlDefaultDeserializer;
+import io.github.emuggie.konfig.deserializer.TomlDeserializer;
+import io.github.emuggie.konfig.deserializer.XmlDefaultDeserializer;
+import io.github.emuggie.konfig.deserializer.XmlDeserializer;
+import io.github.emuggie.konfig.deserializer.YamlDefaultDeserializer;
+import io.github.emuggie.konfig.deserializer.YamlDeserializer;
 import io.github.emuggie.konfig.schema.TemplateSchema;
 import jakarta.validation.ConstraintViolationException;
 import jakarta.validation.Validation;
@@ -326,6 +344,12 @@ public final class Konfig {
             return loadWithoutCompatibilityCheck(clazz);
         }
 
+        private List<SourceStep> templateDefaultSteps() {
+            Builder<T> defaults = new Builder<>();
+            templatePaths.forEach(defaults::addTemplateDefaults);
+            return defaults.sources;
+        }
+
         <R> R loadWithoutCompatibilityCheck(Class<R> clazz) throws IOException, ReflectiveOperationException {
             Objects.requireNonNull(clazz, "clazz");
             KonfigEngine konfig = engine();
@@ -333,7 +357,10 @@ public final class Konfig {
                     ? TemplateSchema.EMPTY
                     : loadTemplateSchema(clazz.getClassLoader());
             BuildValues values = new BuildValues();
-            for (SourceStep step : sources) {
+            List<SourceStep> steps = new ArrayList<>(templateDefaultSteps());
+            steps.addAll(sources);
+            for (SourceStep step : steps) {
+                values.nextSource(step.templateDefaults());
                 if (step.clearsEnvironment()) {
                     values.clearEnvironment();
                     continue;
@@ -366,6 +393,7 @@ public final class Konfig {
             private JsonConfiguration jsonConfiguration = JsonConfiguration.DEFAULT;
             private TomlConfiguration tomlConfiguration = TomlConfiguration.DEFAULT;
             private Validator validator;
+            private boolean templateDefaults;
 
             public final PropertySources property = new PropertySources();
             public final EnvironmentSources env = new EnvironmentSources();
@@ -472,23 +500,19 @@ public final class Konfig {
                 String normalizedPath = normalizeResourcePath(resourcePath);
                 String fileName = normalizedPath.substring(normalizedPath.lastIndexOf('/') + 1).toLowerCase(Locale.ROOT);
                 if (fileName.endsWith(".yaml") || fileName.endsWith(".yml")) {
-                    addStructuredSource(resourceLoader(normalizedPath, StructuredConfigurationLoader::loadYaml),
-                            KonfigEngine::toYamlPropertyName, ConfigurationFormat.YAML);
+                    addStructuredSource(resourceLoader(normalizedPath, StructuredConfigurationLoader::yaml), ConfigurationFormat.YAML);
                     return this;
                 }
                 if (fileName.endsWith(".json")) {
-                    addStructuredSource(resourceLoader(normalizedPath, StructuredConfigurationLoader::loadJson),
-                            KonfigEngine::toJsonPropertyName, ConfigurationFormat.JSON);
+                    addStructuredSource(resourceLoader(normalizedPath, StructuredConfigurationLoader::json), ConfigurationFormat.JSON);
                     return this;
                 }
                 if (fileName.endsWith(".toml")) {
-                    addStructuredSource(resourceLoader(normalizedPath, StructuredConfigurationLoader::loadToml),
-                            KonfigEngine::toTomlPropertyName, ConfigurationFormat.TOML);
+                    addStructuredSource(resourceLoader(normalizedPath, StructuredConfigurationLoader::toml), ConfigurationFormat.TOML);
                     return this;
                 }
                 if (fileName.endsWith(".xml")) {
-                    addStructuredSource(resourceLoader(normalizedPath, StructuredConfigurationLoader::loadXml),
-                            KonfigEngine::toXmlPropertyName, ConfigurationFormat.XML);
+                    addStructuredSource(resourceLoader(normalizedPath, StructuredConfigurationLoader::xml), ConfigurationFormat.XML);
                     return this;
                 }
                 if (fileName.endsWith(".properties")) {
@@ -549,57 +573,74 @@ public final class Konfig {
             }
 
             private void addSource(Source source, ConfigurationFormat format) {
-                sources.add(new SourceStep(source, false, false, format));
+                sources.add(new SourceStep(source, false, false, format, templateDefaults));
             }
 
             private void addEnvironmentSource(String prefix) {
                 sources.add(new SourceStep(
                         (konfig, clazz, values, schema, format) ->
-                                loadEnvironment(konfig, clazz, values, prefix, schema, format),
+                                loadEnvironment(konfig, clazz, values, prefix, schema),
                         true,
                         false,
-                        ConfigurationFormat.ENV));
+                        ConfigurationFormat.ENV,
+                        false));
             }
 
-            private void addStructuredSource(
-                    StructuredLoader loader, KeyMapper keyMapper, ConfigurationFormat format) {
-                addSource((konfig, clazz, values, schema, sourceFormat) -> {
-                    Map<String, Object> loaded = loader.load(clazz);
-                    Map<String, List<Field>> propertyPaths = konfig.getPropertyPaths(clazz);
-                    Map<String, List<List<Field>>> annotatedPaths =
-                            konfig.getAnnotatedPaths(clazz).getOrDefault(sourceFormat.name(), Map.of());
-                    loaded.forEach((key, value) -> {
-                        String propertyName = keyMapper.apply(konfig, key);
-                        TemplateValueValidator.validate(schema, propertyName, value, sourceFormat.name());
-                        List<Field> fieldPath = propertyPaths.get(propertyName);
-                        if (fieldPath != null) {
-                            values.put(fieldPath, value);
-                        }
-                        annotatedPaths.getOrDefault(key, List.of()).forEach(path -> values.put(path, value));
-                    });
-                }, format);
+            private void addStructuredSource(StructuredLoader loader, ConfigurationFormat format) {
+                addSource((konfig, clazz, values, schema, sourceFormat) ->
+                        konfig.applyStructured(clazz, sourceFormat.name(), loader.load(clazz), schema, values), format);
             }
 
             private void addPropertiesSource(PropertiesLoader loader) {
-                addSource((konfig, clazz, values, schema, sourceFormat) -> {
-                    java.util.Properties loaded = loader.load(clazz);
-                    Map<String, List<Field>> propertyPaths = konfig.getPropertyPaths(clazz);
-                    Map<String, List<List<Field>>> annotatedPaths =
-                            konfig.getAnnotatedPaths(clazz).getOrDefault(sourceFormat.name(), Map.of());
-                    loaded.stringPropertyNames().forEach(name -> {
-                        String propertyName = konfig.toPropertyName(name);
-                        String value = loaded.getProperty(name);
-                        TemplateValueValidator.validate(schema, propertyName, value, sourceFormat.name());
-                        konfig.putPropertyValue(propertyPaths, values, propertyName, value);
-                        String rawKey = konfig.toRawPropertiesKey(name);
-                        annotatedPaths.forEach((key, paths) -> {
-                            if (rawKey.equals(key) || rawKey.startsWith(key + ".")) {
-                                paths.forEach(path ->
-                                        konfig.putPropertyValue(Map.of(key, path), values, rawKey, value));
-                            }
-                        });
+                addSource((konfig, clazz, values, schema, sourceFormat) ->
+                        konfig.applyProperties(clazz, loader.load(clazz), schema, values), ConfigurationFormat.PROPERTIES);
+            }
+
+            private void addTemplateDefaults(String templatePath) {
+                templateDefaults = true;
+                String fileName = templatePath.substring(templatePath.lastIndexOf('/') + 1).toLowerCase(Locale.ROOT);
+                if (fileName.endsWith(".yaml") || fileName.endsWith(".yml")) {
+                    addStructuredSource(withoutTypeKeywords(resourceLoader(templatePath, StructuredConfigurationLoader::yaml)),
+                            ConfigurationFormat.YAML);
+                } else if (fileName.endsWith(".json")) {
+                    addStructuredSource(withoutTypeKeywords(resourceLoader(templatePath, StructuredConfigurationLoader::json)),
+                            ConfigurationFormat.JSON);
+                } else if (fileName.endsWith(".toml")) {
+                    addStructuredSource(withoutTypeKeywords(resourceLoader(templatePath, StructuredConfigurationLoader::toml)),
+                            ConfigurationFormat.TOML);
+                } else if (fileName.endsWith(".xml")) {
+                    addStructuredSource(withoutTypeKeywords(resourceLoader(templatePath, StructuredConfigurationLoader::xml)),
+                            ConfigurationFormat.XML);
+                } else if (fileName.endsWith(".properties")) {
+                    addPropertiesSource(clazz -> {
+                        java.util.Properties loaded = new java.util.Properties();
+                        try (InputStream input = openResource(clazz, templatePath)) {
+                            loaded.load(input);
+                        }
+                        loaded.values().removeIf(TemplateSchemaParser::containsTypeKeyword);
+                        return loaded;
                     });
-                }, ConfigurationFormat.PROPERTIES);
+                } else if (fileName.endsWith(".env")) {
+                    addSource((konfig, clazz, values, schema, format) -> {
+                        Map<String, String> entries;
+                        try (InputStream input = openResource(clazz, templatePath)) {
+                            entries = new java.util.LinkedHashMap<>(
+                                    TemplateSchemaParser.parseEnvironmentEntries(templatePath, input));
+                        }
+                        entries.values().removeIf(TemplateSchemaParser::containsTypeKeyword);
+                        konfig.applyEnvironment(clazz, entries, "", schema, values);
+                    }, ConfigurationFormat.ENV);
+                }
+                templateDefaults = false;
+            }
+
+            private static StructuredLoader withoutTypeKeywords(StructuredLoader loader) {
+                return clazz -> {
+                    StructuredConfigurationLoader.SourceDocument document = loader.load(clazz);
+                    Map<String, Object> loaded = new java.util.LinkedHashMap<>(document.values());
+                    loaded.values().removeIf(value -> value == null || TemplateSchemaParser.containsTypeKeyword(value));
+                    return new StructuredConfigurationLoader.SourceDocument(document.root(), loaded);
+                };
             }
 
             private static StructuredLoader resourceLoader(String resourcePath, ResourceLoader loader) {
@@ -615,50 +656,8 @@ public final class Konfig {
                     Class<?> clazz,
                     Map<List<Field>, Object> values,
                     String prefix,
-                    TemplateSchema schema,
-                    ConfigurationFormat sourceFormat) {
-                Map<String, List<Field>> environmentPaths = konfig.getSystemEnvNames(clazz, prefix);
-                Map<String, List<Field>> propertyPaths = konfig.getPropertyPaths(clazz);
-                Map<String, String> environment = System.getenv();
-                konfig.getAnnotatedPaths(clazz).getOrDefault(FieldKey.ENV, Map.of()).forEach((name, paths) -> {
-                    String value = environment.get(name);
-                    if (value != null) {
-                        TemplateValueValidator.validateEnvironment(schema, name, value);
-                        paths.forEach(path -> values.put(path, value));
-                    }
-                });
-                environmentPaths.forEach((name, path) -> {
-                    String value = environment.get(name);
-                    if (value != null) {
-                        String propertyName = propertyPaths.entrySet().stream()
-                                .filter(entry -> entry.getValue().equals(path))
-                                .map(Map.Entry::getKey)
-                                .findFirst()
-                                .orElse(null);
-                        if (propertyName != null) {
-                            TemplateValueValidator.validate(schema, propertyName, value, sourceFormat.name());
-                        }
-                        values.put(path, value);
-                    }
-                });
-                Map<String, String> indexedEnvironmentPaths =
-                        konfig.getIndexedSystemEnvPropertyNames(clazz, prefix, environment.keySet());
-                indexedEnvironmentPaths.forEach((name, propertyName) -> {
-                    String value = environment.get(name);
-                    if (value != null) {
-                        TemplateValueValidator.validate(schema, propertyName, value, sourceFormat.name());
-                        konfig.putPropertyValue(propertyPaths, values, propertyName, value);
-                    }
-                });
-                environment.forEach((name, value) -> {
-                    if (environmentPaths.containsKey(name) || indexedEnvironmentPaths.containsKey(name)) {
-                        return;
-                    }
-                    String propertyName = konfig.toIndexedSystemEnvPropertyName(name, prefix);
-                    if (propertyName != null) {
-                        konfig.putPropertyValue(propertyPaths, values, propertyName, value);
-                    }
-                });
+                    TemplateSchema schema) {
+                konfig.applyEnvironment(clazz, System.getenv(), prefix, schema, values);
             }
 
             public final class PropertySources {
@@ -718,7 +717,7 @@ public final class Konfig {
                 }
 
                 public EnvironmentSources none() {
-                    sources.add(new SourceStep(null, false, true, null));
+                    sources.add(new SourceStep(null, false, true, null, false));
                     return this;
                 }
 
@@ -745,8 +744,7 @@ public final class Konfig {
                 public XmlSources file(Path filePath) {
                     Path path = Objects.requireNonNull(filePath, "filePath");
                     addStructuredSource(
-                            clazz -> StructuredConfigurationLoader.loadXml(path),
-                            KonfigEngine::toXmlPropertyName,
+                            clazz -> StructuredConfigurationLoader.read(path, StructuredConfigurationLoader::xml),
                             ConfigurationFormat.XML);
                     return this;
                 }
@@ -754,8 +752,7 @@ public final class Konfig {
                 public XmlSources string(String source) {
                     String content = Objects.requireNonNull(source, "source");
                     addStructuredSource(
-                            clazz -> StructuredConfigurationLoader.loadXml(content),
-                            KonfigEngine::toXmlPropertyName,
+                            clazz -> StructuredConfigurationLoader.xml(content),
                             ConfigurationFormat.XML);
                     return this;
                 }
@@ -778,8 +775,7 @@ public final class Konfig {
                 public YamlSources file(Path filePath) {
                     Path path = Objects.requireNonNull(filePath, "filePath");
                     addStructuredSource(
-                            clazz -> StructuredConfigurationLoader.loadYaml(path),
-                            KonfigEngine::toYamlPropertyName,
+                            clazz -> StructuredConfigurationLoader.read(path, StructuredConfigurationLoader::yaml),
                             ConfigurationFormat.YAML);
                     return this;
                 }
@@ -787,8 +783,7 @@ public final class Konfig {
                 public YamlSources string(String source) {
                     String content = Objects.requireNonNull(source, "source");
                     addStructuredSource(
-                            clazz -> StructuredConfigurationLoader.loadYaml(content),
-                            KonfigEngine::toYamlPropertyName,
+                            clazz -> StructuredConfigurationLoader.yaml(content),
                             ConfigurationFormat.YAML);
                     return this;
                 }
@@ -811,8 +806,7 @@ public final class Konfig {
                 public JsonSources file(Path filePath) {
                     Path path = Objects.requireNonNull(filePath, "filePath");
                     addStructuredSource(
-                            clazz -> StructuredConfigurationLoader.loadJson(path),
-                            KonfigEngine::toJsonPropertyName,
+                            clazz -> StructuredConfigurationLoader.read(path, StructuredConfigurationLoader::json),
                             ConfigurationFormat.JSON);
                     return this;
                 }
@@ -820,8 +814,7 @@ public final class Konfig {
                 public JsonSources string(String source) {
                     String content = Objects.requireNonNull(source, "source");
                     addStructuredSource(
-                            clazz -> StructuredConfigurationLoader.loadJson(content),
-                            KonfigEngine::toJsonPropertyName,
+                            clazz -> StructuredConfigurationLoader.json(content),
                             ConfigurationFormat.JSON);
                     return this;
                 }
@@ -836,12 +829,12 @@ public final class Konfig {
                 public TomlSources file(String filePath) { return file(Path.of(Objects.requireNonNull(filePath, "filePath"))); }
                 public TomlSources file(Path filePath) {
                     Path path = Objects.requireNonNull(filePath, "filePath");
-                    addStructuredSource(clazz -> StructuredConfigurationLoader.loadToml(path), KonfigEngine::toTomlPropertyName, ConfigurationFormat.TOML);
+                    addStructuredSource(clazz -> StructuredConfigurationLoader.read(path, StructuredConfigurationLoader::toml), ConfigurationFormat.TOML);
                     return this;
                 }
                 public TomlSources string(String source) {
                     String content = Objects.requireNonNull(source, "source");
-                    addStructuredSource(clazz -> StructuredConfigurationLoader.loadToml(content), KonfigEngine::toTomlPropertyName, ConfigurationFormat.TOML);
+                    addStructuredSource(clazz -> StructuredConfigurationLoader.toml(content), ConfigurationFormat.TOML);
                     return this;
                 }
                 public TomlSources converter(PropertyNameConverter converter) {
@@ -864,7 +857,7 @@ public final class Konfig {
 
         @FunctionalInterface
         private interface StructuredLoader {
-            Map<String, Object> load(Class<?> clazz) throws IOException;
+            StructuredConfigurationLoader.SourceDocument load(Class<?> clazz) throws IOException;
         }
 
         @FunctionalInterface
@@ -874,16 +867,15 @@ public final class Konfig {
 
         @FunctionalInterface
         private interface ResourceLoader {
-            Map<String, Object> load(InputStream input) throws IOException;
-        }
-
-        @FunctionalInterface
-        private interface KeyMapper {
-            String apply(KonfigEngine konfig, String key);
+            StructuredConfigurationLoader.SourceDocument load(InputStream input) throws IOException;
         }
 
         private record SourceStep(
-                Source source, boolean environment, boolean clearsEnvironment, ConfigurationFormat format) {}
+                Source source,
+                boolean environment,
+                boolean clearsEnvironment,
+                ConfigurationFormat format,
+                boolean templateDefaults) {}
 
         private record PriorValue(boolean present, Object value) {}
 
@@ -893,11 +885,23 @@ public final class Konfig {
             private static final Validator VALIDATOR = FACTORY.getValidator();
         }
 
+        private static String pathName(List<Field> path) {
+            return String.join(".", path.stream().map(Field::getName).toList());
+        }
+
         private static final class BuildValues extends HashMap<List<Field>, Object> {
 
-            private final Map<List<Field>, PriorValue> environmentValues = new HashMap<>();
-            private boolean environmentSource;
+            private static final int TEMPLATE_DEFAULTS = 0;
 
+            private final Map<List<Field>, PriorValue> environmentValues = new HashMap<>();
+            private final Map<List<Field>, Integer> collectionSources = new HashMap<>();
+            private boolean environmentSource;
+            private int source;
+            private int sourceCount;
+
+            void nextSource(boolean templateDefaults) {
+                source = templateDefaults ? TEMPLATE_DEFAULTS : ++sourceCount;
+            }
             void setEnvironmentSource(boolean environmentSource) {
                 this.environmentSource = environmentSource;
             }
@@ -908,6 +912,7 @@ public final class Konfig {
                         super.put(path, priorValue.value());
                     } else {
                         super.remove(path);
+                        collectionSources.remove(path);
                     }
                 });
                 environmentValues.clear();
@@ -915,6 +920,13 @@ public final class Konfig {
 
             @Override
             public Object put(List<Field> path, Object value) {
+                if (KonfigEngine.isCollectionField(path.getLast())) {
+                    Integer owner = collectionSources.put(path, source);
+                    if (owner != null && owner != TEMPLATE_DEFAULTS && owner != source) {
+                        throw new IllegalArgumentException("Collection '" + pathName(path)
+                                + "' is already provided by an earlier source; collections cannot be overridden");
+                    }
+                }
                 if (environmentSource) {
                     environmentValues.putIfAbsent(path, new PriorValue(containsKey(path), super.get(path)));
                 } else {
@@ -934,46 +946,70 @@ public final class Konfig {
     @Retention(RetentionPolicy.RUNTIME)
     @Target({ElementType.FIELD, ElementType.RECORD_COMPONENT})
     public @interface Json {
-        String name();
+        String name() default "";
 
         boolean relative() default true;
+
+        Class<? extends PropertyNameConverter> converter() default JsonDefaultConverter.class;
+
+        Class<? extends JsonDeserializer<?>> deserializer() default JsonDefaultDeserializer.class;
     }
 
     @Retention(RetentionPolicy.RUNTIME)
     @Target({ElementType.FIELD, ElementType.RECORD_COMPONENT})
     public @interface Yaml {
-        String name();
+        String name() default "";
 
         boolean relative() default true;
+
+        Class<? extends PropertyNameConverter> converter() default YamlDefaultConverter.class;
+
+        Class<? extends YamlDeserializer<?>> deserializer() default YamlDefaultDeserializer.class;
     }
 
     @Retention(RetentionPolicy.RUNTIME)
     @Target({ElementType.FIELD, ElementType.RECORD_COMPONENT})
     public @interface Toml {
-        String name();
+        String name() default "";
 
         boolean relative() default true;
+
+        Class<? extends PropertyNameConverter> converter() default TomlDefaultConverter.class;
+
+        Class<? extends TomlDeserializer<?>> deserializer() default TomlDefaultDeserializer.class;
     }
 
     @Retention(RetentionPolicy.RUNTIME)
     @Target({ElementType.FIELD, ElementType.RECORD_COMPONENT})
     public @interface Xml {
-        String name();
+        String name() default "";
 
         boolean relative() default true;
+
+        Class<? extends PropertyNameConverter> converter() default XmlDefaultConverter.class;
+
+        Class<? extends XmlDeserializer<?>> deserializer() default XmlDefaultDeserializer.class;
     }
 
     @Retention(RetentionPolicy.RUNTIME)
     @Target({ElementType.FIELD, ElementType.RECORD_COMPONENT})
     public @interface Properties {
-        String name();
+        String name() default "";
 
         boolean relative() default true;
+
+        Class<? extends PropertyNameConverter> converter() default PropertiesDefaultConverter.class;
+
+        Class<? extends PropertiesDeserializer<?>> deserializer() default PropertiesDefaultDeserializer.class;
     }
 
     @Retention(RetentionPolicy.RUNTIME)
     @Target({ElementType.FIELD, ElementType.RECORD_COMPONENT})
     public @interface SystemEnv {
-        String name();
+        String name() default "";
+
+        Class<? extends SystemEnvNameConverter> converter() default SystemEnvDefaultConverter.class;
+
+        Class<? extends SystemEnvDeserializer<?>> deserializer() default SystemEnvDefaultDeserializer.class;
     }
 }

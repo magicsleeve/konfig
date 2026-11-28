@@ -40,7 +40,7 @@
 
 | 역할 | 메서드 | 목적 |
 |---|---|---|
-| **템플릿 (스키마 정의)** | `.template(classpathPath)`, `.templates(classpathPaths...)` | APT 프로세서가 읽어 클래스 생성 / 런타임 등록 시 호환성 검사 |
+| **템플릿 (스키마 정의 + 초기값)** | `.template(classpathPath)`, `.templates(classpathPaths...)` | APT 프로세서가 읽어 클래스 생성 / 런타임 등록 시 호환성 검사 / `build()` 시 초기값 적용 |
 | **실제 설정 입력 (런타임 값)** | `.yaml.file()`, `.toml.file()`, `.resource()` 등 | 파일시스템 또는 classpath 리소스에서 런타임 값 로딩 |
 
 템플릿은 키별 타입과 선언 포맷을 계약으로 정의한다. JSON 템플릿에 선언된 키는 JSON source로만 제공할 수 있다. `.build()`는 각 source에서 넘어온 키가 스키마에 있는지, 키에 허용된 포맷인지, 값의 타입이 맞는지 검증한다.
@@ -79,6 +79,12 @@ AppConfig config = com.example.konfig.MySpec.appConfig()
 이후 모든 설계는 이 원칙을 전제로 한다. 새 기능이 이 원칙과 충돌하면 원칙을 바꾸는 결정을 먼저 이 문서에 기록한다.
 
 - **템플릿이 계약이다**: 앱이 읽는 모든 설정 키는 템플릿에 선언되어야 한다. 템플릿에 없는 키는 어떤 source에서도 읽을 수 없다
+- **템플릿 값은 초기값이다**(결정): `build()`는 템플릿 값을 모든 source보다 먼저 적용하고, 이후 source가 덮어쓴다
+  - 템플릿 값은 선언 포맷의 source로 취급한다. 어노테이션 필드도 같은 포맷 템플릿의 값을 초기값으로 받는다. `.env` 템플릿 값은 환경변수 초기값이다
+  - 타입 키워드(`DateTime` 등)와 `null`은 초기값으로 적용하지 않는다. 기본값 없이 타입만 선언하는 표기다
+  - 템플릿이 채운 컬렉션은 이후 source 하나가 통째로 교체할 수 있다. 컬렉션 중복 금지 규칙(2.5)은 템플릿 이후의 source끼리만 적용한다
+  - Map 필드의 템플릿 예시 엔트리도 초기값이 되어 source 엔트리와 병합된다
+  - 같은 템플릿 파일을 `.resource(...)`로 다시 읽을 필요가 없다
 - **예외 없음**: 파일, classpath 리소스, 시스템 환경변수 모두 같다. 환경변수만 읽는 설정도 템플릿(`.env` 등)을 반드시 지정한다
 - **모든 키를 포함**: 템플릿은 필수 키와 선택 키를 가리지 않고 앱이 쓰는 모든 키를 담는다. 검증(키 존재, 포맷, 타입)도 필수 여부와 무관하게 모든 키에 적용한다. 필수 여부는 템플릿이 아니라 실제 값 source를 지정하는 시점의 관심사다(4.8 reminder)
 - **포맷도 계약의 일부다**: 키가 어떤 포맷의 템플릿에 선언되었는지가 그 키를 제공할 수 있는 source 포맷을 정한다. JSON으로 쓰기로 한 키를 YAML에 쓰는 실수를 잡아내는 것이 목적이다
@@ -174,16 +180,25 @@ AppConfig overridden = com.example.konfig.AppSpec.appConfig().file("config/overr
   6. 선언 타입은 호환성 검사, 선언 타입이 없으면 Java `record` 소스 파일 생성 (`Filer.createSourceFile()`)
   7. Spec마다 타입 지정 접근자 클래스 생성
 - APT는 런타임 등록 정보(카탈로그)를 만들지 않는다. 빌드 시 Spec 탐색은 konfig source set 출력 디렉터리를 직접 순회한다
+- source 적용 규칙(결정): source는 추가한 순서대로 적용하고 값은 뒤 source가 덮어쓴다. 단 컬렉션(배열, `List`) 값은 하나의 source에서만 받는다. 앞 source가 채운 컬렉션을 다른 source가 다시 채우면 오류다. 컬렉션을 병합할지 교체할지 모호하기 때문에 충돌로 본다
 
 ### 2.6 템플릿 파싱 및 타입 규칙
 
 - 지원 포맷: YAML, JSON, TOML, Properties, XML, `.env`
 - `.env`는 한 줄에 `KEY=value`를 사용하고, `#` 주석과 따옴표로 감싼 값을 허용한다
-- `.env` 키는 `SystemEnvConfiguration`의 이름 변환 규칙으로 속성 경로로 변환하며, `env.prefix(...)`는 제거하지 않는다
+- `.env` 템플릿에는 prefix 없는 환경변수 이름을 선언한다. prefix는 배포 환경의 관심사라 `env.prefix(...)`로 런타임에만 붙인다
+- `.env` 키를 속성 경로로 바꾸는 것(`SystemEnvNameConverter.toPropertyName`)은 생성 record에서 다른 포맷 템플릿의 객체와 합칠 때만 쓴다
 - `.env` 템플릿의 변수 치환은 지원하지 않는다
 - 초기 타입 키워드: `"DateTime"` → `DATE_TIME`, `"Date"` → `DATE`, `"Time"` → `TIME`, `"Instant"` → `INSTANT`
 - YAML/JSON 리터럴: 입력 타입 그대로 (`Boolean`, `Integer`, `Long`, `Double`, `String`)
 - Properties/XML/`.env`: 타입 키워드 우선, 아니면 숫자/불리언 추론, 아니면 `String`
+- int 범위 안의 `Long` 값은 `INT`로 본다(TOML 정수는 항상 `Long`으로 읽힌다)
+- **null**(결정): 템플릿의 `null`은 타입 미정(UNKNOWN)이다. 선언 모델은 필드 타입을 따르고, 생성 record는 `String`으로 만든다. 빈 배열 원소도 같다
+- **Map 속성**(결정): `Map<String, V>` 필드에 대응하는 템플릿 객체의 하위 키는 값 타입 예시로 쓴다(초기값으로도 적용된다, 1.4). source의 Map 엔트리 키는 템플릿에 없어도 되고, 값은 첫 번째 예시의 타입·포맷으로 검증한다
+  - 이유: Map 키는 YAML/JSON 등에서 동적으로 늘어나는 경우가 많아, 엔트리 키까지 계약으로 묶으면 너무 빡빡하다. 1.4 원칙의 예외로 Map 필드에만 적용한다
+  - Map 여부는 클래스에서 알 수 있으므로 검증은 타깃 클래스의 Map 필드 경로를 받아 수행한다. 생성 record는 Map을 만들지 않는다
+  - Map 키는 `String`, 값 타입은 구체 타입이어야 한다. 엔트리는 source 간에 병합되고 같은 키는 뒤 source가 덮어쓴다
+- **생성 타입 이름 충돌**(결정): 생성 record 안의 중첩 타입 이름이 겹치면(최상위 타입 이름 포함) 번호를 붙이지 않고 빌드 오류를 낸다. 사용자가 템플릿 키나 `className`으로 해결한다
 
 ### 2.7 호환성 검사 정책
 
@@ -240,16 +255,40 @@ record Server(
 - 어노테이션 종류: `@Konfig.Json`, `@Konfig.Yaml`, `@Konfig.Toml`, `@Konfig.Xml`, `@Konfig.Properties`, `@Konfig.SystemEnv`. `Konfig`에 중첩 선언한다
   - 포맷별로 나누는 이유: 키를 어느 포맷으로 제공하기로 했는지를 코드에 명시해, 다른 포맷 source에 쓰는 사용자 실수를 잡아낸다(1.4)
 - 선언: `@Retention(RUNTIME)`, `@Target({FIELD, RECORD_COMPONENT})`
-- 속성: 구조화 포맷 어노테이션은 `name`, `relative`(기본값 `true`). `SystemEnv`는 `name`만 둔다(환경변수는 평평하므로 상대 경로가 없다)
+- 속성(결정):
+  - 구조화 포맷: `name`(기본 `""`), `relative`(기본 `true`), `converter`(기본 `<포맷>DefaultConverter`), `deserializer`(기본 `<포맷>DefaultDeserializer`)
+  - `SystemEnv`: `name`, `converter`(기본 `SystemEnvDefaultConverter`), `deserializer`(기본 `SystemEnvDefaultDeserializer`). 환경변수는 평평하므로 `relative`는 없다
+  - 바인딩 모델: 어노테이션이 없는 필드도 "템플릿이 정한 포맷의 기본 어노테이션"이 붙은 것으로 본다. 즉 기본 converter(ValueObject의 포맷별 converter)와 기본 deserializer를 쓴다. 어노테이션은 이 기본값 중 필요한 것만 바꾼다
+- 키 결정 순서(결정): `name` → 어노테이션 `converter` → ValueObject 포맷별 converter
+  - `name`이 있으면 그대로 쓴다. 없으면 어노테이션 converter가 기본 표시 클래스(`<포맷>DefaultConverter`)가 아닐 때 그 converter의 `toPropertyKey`로 필드 이름에서 키를 만든다. 그 외에는 ValueObject의 포맷별 converter로 만든다
+  - `name`을 먼저 보는 이유: converter를 먼저 보면 기본 converter 여부와 name 유무의 조합으로 분기가 복잡해진다
+  - `SystemEnv`에서 `name`이 없으면 부모 경로와 필드 이름을 env delimiter로 이은 뒤 env converter로 이름을 만든다. `env.prefix(...)`는 적용하지 않는다
+- deserializer(결정): 포맷별 인터페이스를 구현하고, 각 포맷의 원본 노드를 받는다. 대상 타입은 구현 클래스의 제네릭 `T`로 정한다
+
+  | 포맷 | 인터페이스 | 받는 값 |
+  |---|---|---|
+  | JSON | `JsonDeserializer<T>` | Jackson `JsonNode` |
+  | YAML | `YamlDeserializer<T>` | SnakeYAML이 읽은 Java 값(Map/List/스칼라) |
+  | TOML | `TomlDeserializer<T>` | tomlj 값(`TomlTable`/`TomlArray`/스칼라) |
+  | XML | `XmlDeserializer<T>` | 키에 해당하는 `Element`. 같은 이름 형제가 여럿이면 부모 `Element` |
+  | Properties | `PropertiesDeserializer<T>` | 정확히 일치하는 키는 `String`, 하위 키만 있으면 그 키들로 만든 Map/List |
+  | SystemEnv | `SystemEnvDeserializer<T>` | `String` |
+
+  - 원본 노드를 감싸지 않고 넘긴다. 감싸면 포맷 고유 정보를 다루기 어렵다. 이 때문에 Jackson과 tomlj는 runtime의 `api` 의존성이다
+  - 기본 deserializer는 원본 노드를 범용 Java 값으로 바꾸고, 엔진이 필드 타입으로 변환한다. 사용자 deserializer의 결과는 변환하지 않고 그대로 넣는다
+  - 사용자 deserializer가 있는 필드는 객체 타입이어도 값 필드로 취급한다. 템플릿 키가 객체여도 된다. 템플릿 타입 대신 deserializer의 `T`와 필드 타입의 호환성을 검사한다
+  - 템플릿 초기값(1.4)도 같은 deserializer를 거친다
+  - converter와 deserializer는 `INSTANCE` 정적 필드나 인자 없는 생성자로 만든다
 - **한 필드에는 하나만 붙인다**(1 source - 1 result). 두 개 이상이면 APT와 런타임 등록 시 오류
 - **같은 키에 여러 필드를 묶는 것은 허용한다**. 물리 키 하나를 여러 논리 필드로 옮기는 것은 흔한 사용 방식이다
-- **converter보다 우선한다**. 어노테이션이 있는 필드는 `PropertyNameConverter`/`SystemEnvNameConverter`를 적용하지 않는다. 어노테이션이 없는 필드는 기존 converter 규칙을 따르며, 그 키는 전체 템플릿 중 한 곳에만 선언되어야 한다(1.3)
+- 어노테이션이 없는 필드의 키는 전체 템플릿 중 한 곳에만 선언되어야 한다(1.3)
 - `name` 해석:
   - 구조화 포맷(JSON, YAML, TOML, XML, Properties): 템플릿 내 키 경로(예: `server.port`)
     - `relative = true`(기본): 필드를 담은 객체의 경로 기준 상대 경로. 최상위 타입에서는 루트 기준과 같다
     - `relative = false`: 템플릿 루트 기준 절대 경로. 깊은 물리 키를 다른 위치의 논리 필드로 옮길 때 쓴다
     - 키에 `.`이 들어간 경우: 기준 객체에서 남은 경로 전체(`.` 포함)를 하나의 키로 먼저 찾는다. 없으면 첫 `.` 앞 세그먼트로 한 단계 내려가 나머지 경로에 같은 규칙을 반복한다. 따라서 이스케이프 문법은 두지 않는다
   - `SystemEnv`: 환경변수 이름 그대로(exact). `env.prefix(...)`는 적용하지 않는다. prefix는 전역 규칙이고, 특정 환경변수를 지정하는 것은 exact여야 직관적이다
+  - `name`은 converter를 거치지 않는다
 - 검증:
   - 구조화 포맷: `name` 경로가 같은 포맷의 템플릿에 선언되어 있어야 한다. 다른 포맷 템플릿에만 있으면 오류
   - `SystemEnv`: 환경변수 템플릿(`.env`)에 같은 이름이 exact로 선언되어 있어야 한다. 환경변수라도 템플릿은 필수다(1.4). 현재 `.env` 파서는 키를 속성 경로로 변환하므로, 원래 변수 이름을 함께 보관해야 한다
@@ -258,8 +297,14 @@ record Server(
   - APT(선언 타입 호환성 검사)와 런타임 등록 시 같은 규칙으로 검사한다
 - 값 로드: 어노테이션 필드는 지정 포맷의 source에서 지정 키로만 값을 받는다
 - 구현 세부:
-  - `name`은 converter를 적용하지 않은 템플릿 원래 키와 대조한다. 포맷별로 원래 키 트리(`TemplateSchema.rawFormatRoots`)와 `.env` 원래 변수 이름(`environmentVariables`)을 보관한다. `relative = true`의 기준 경로는 부모 필드 경로를 해당 포맷 converter의 `toPropertyKey`로 바꾼 값이다
-  - 값 검증은 source 포맷 템플릿의 타입을 사용한다(`formatRoots`). 어노테이션으로 같은 키를 여러 포맷에 둔 경우 포맷별 타입이 다를 수 있다
+  - **키 대조 방향(결정, B)**: 모든 필드는 "필드 경로 → 템플릿 키" 방향으로 키를 한 번 계산하고, 템플릿·source에서 그 원래 키를 그대로 찾는다. 키를 속성 이름으로 바꿔 대조하지 않는다
+    - 이유: 템플릿에 적힌 철자가 곧 키라 계약(1.4)과 맞고, 여러 철자가 한 이름으로 모이는 모호함이 없다. 템플릿 검사, 값 검증, 원본 노드 탐색, 초기값 적용이 같은 키 공간을 쓴다
+    - 결과: `PropertyNameConverter`는 `toPropertyKey`(속성 이름 → 키)만 가진다. `CamelCase` converter는 `serviceName` → `service-name` 한 가지 철자만 인정한다
+    - 어노테이션이 없는 필드는 포맷마다 후보 키(구조화 포맷은 ValueObject converter, 환경변수는 env converter)를 계산하고, 그 키를 선언한 템플릿의 포맷에 묶인다
+  - 스키마(`TemplateSchema`): 포맷별 원래 키 트리(`formatRoots`), `.env` 변수(`environmentVariables`), 포맷별 값 키 선언 위치(`declarations`), 생성 record용 병합 트리(`root`)와 각 값 키의 출처(`origins`), 중복 키(`duplicateKeys`)
+  - 호환성 검사: 필드 쪽에서 계산한 키가 템플릿에 있는지와 타입을 보고, 템플릿의 모든 값 키가 어떤 필드에 묶였는지(Map·사용자 deserializer 필드는 하위 키 전체 포함)를 확인한다
+  - 값 검증은 source 포맷 템플릿의 원래 키 트리로 한다. 다른 포맷 템플릿에만 있는 키면 그 포맷을 알려 준다
+  - XML에서 같은 이름 형제 요소가 반복되면(감싸는 요소 없는 리스트) 기본 deserializer는 각 요소를 리스트로 만들고, 사용자 `XmlDeserializer`에는 부모 요소를 넘긴다
   - 객체 필드에 붙인 어노테이션과 컬렉션 원소 타입 안의 어노테이션은 오류다(4.8-2)
   - `@Konfig.Properties` 컬렉션 필드는 `key.0`, `key.0.name` 같은 인덱스 키도 받는다
   - 어노테이션 `Konfig.Properties`가 `Konfig` 안에서 `java.util.Properties`를 가리므로 `Konfig` 내부 코드는 `java.util.Properties`를 전체 이름으로 쓴다
@@ -350,5 +395,5 @@ record Server(
 
 1. **Reminder — 필수 여부 판단**: 템플릿은 모든 키를 담고 필수 여부와 무관하게 검증한다. 키가 필수인지는 `.resource(...)`/`.file(...)` 등 실제 값 source를 지정하는 시점에 판단하도록 설계해야 한다. 표기 방법은 4.1-2와 함께 결정
 2. 경로 표기 세부: 상대/절대(`relative`, 기본 `true`)와 `.` 포함 키 탐색 규칙은 결정했다(2.8). 배열 원소 경로 표기(인덱스 지정, 컬렉션 원소 타입 안의 어노테이션 기준 경로)는 미결
-3. 생성 record: APT가 생성 record 컴포넌트에 원래 템플릿 키를 어노테이션으로 붙이면 생성 타입도 같은 호환성 검사를 적용할 수 있다(4.5-4와 연결)
+3. **결정·구현**: 생성 record의 값 컴포넌트에 원래 템플릿 키 어노테이션을 붙인다(`@Konfig.Yaml(name = "service-name", relative = false)`, `.env`는 `@Konfig.SystemEnv(name = "...")`). 컬렉션 원소 record는 상대 이름을 붙인다. 생성 타입에 호환성 검사를 적용할지는 4.5-4에서 결정
 4. **결정·구현**: 어노테이션이 없는 필드의 키는 전체 템플릿 중 한 곳에만 선언되어야 하고, 그 템플릿의 포맷 source로만 값을 받는다(1.3). 템플릿 파일만 보고 값의 출처를 알 수 있어야 한다

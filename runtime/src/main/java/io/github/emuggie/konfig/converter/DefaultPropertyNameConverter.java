@@ -11,9 +11,4 @@ public final class DefaultPropertyNameConverter implements PropertyNameConverter
     public String toPropertyKey(String propertyName, String delimiter) {
         return delimiter.isEmpty() ? propertyName : propertyName.replace(".", delimiter);
     }
-
-    @Override
-    public String toPropertyName(String propertyKey, String delimiter) {
-        return delimiter.isEmpty() ? propertyKey : propertyKey.replace(delimiter, ".");
-    }
 }

@@ -11,9 +11,4 @@ public final class ExactPropertyNameConverter implements PropertyNameConverter {
     public String toPropertyKey(String propertyName, String delimiter) {
         return propertyName;
     }
-
-    @Override
-    public String toPropertyName(String propertyKey, String delimiter) {
-        return propertyKey;
-    }
 }

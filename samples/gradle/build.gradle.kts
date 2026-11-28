@@ -25,6 +25,14 @@ application {
     mainClass.set("org.example.Main")
 }
 
+tasks.register<JavaExec>("runShop") {
+    group = "application"
+    classpath = sourceSets["main"].runtimeClasspath
+    mainClass.set("org.example.shop.ShopMain")
+    environment("DB_PASSWORD", "from-environment")
+    environment("API_KEY", "prod-key")
+}
+
 tasks.named<JavaExec>("run") {
     environment("SERVER_PORT", "9090")
 }

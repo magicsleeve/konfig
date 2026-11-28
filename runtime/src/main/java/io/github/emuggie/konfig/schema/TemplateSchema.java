@@ -5,45 +5,42 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.Set;
-import java.util.stream.Collectors;
 
 public record TemplateSchema(
         TemplateObject root,
-        Map<String, Set<String>> sourceFormats,
-        Map<String, List<String>> duplicateKeys,
         Map<String, TemplateObject> formatRoots,
-        Map<String, TemplateObject> rawFormatRoots,
-        Map<String, TemplateScalar> environmentVariables) {
+        Map<String, TemplateScalar> environmentVariables,
+        Map<String, Map<String, List<String>>> declarations,
+        Map<String, KeyOrigin> origins,
+        Map<String, List<String>> duplicateKeys) {
 
-    public static final TemplateSchema EMPTY = new TemplateSchema(new TemplateObject(Map.of()));
-
-    public TemplateSchema(TemplateObject root) {
-        this(root, Map.of());
-    }
-
-    public TemplateSchema(TemplateObject root, Map<String, Set<String>> sourceFormats) {
-        this(root, sourceFormats, Map.of(), Map.of(), Map.of(), Map.of());
-    }
+    public static final TemplateSchema EMPTY = new TemplateSchema(
+            new TemplateObject(Map.of()), Map.of(), Map.of(), Map.of(), Map.of(), Map.of());
 
     public TemplateSchema {
         Objects.requireNonNull(root, "root");
-        Objects.requireNonNull(sourceFormats, "sourceFormats");
-        Objects.requireNonNull(duplicateKeys, "duplicateKeys");
-        Objects.requireNonNull(formatRoots, "formatRoots");
-        Objects.requireNonNull(rawFormatRoots, "rawFormatRoots");
-        Objects.requireNonNull(environmentVariables, "environmentVariables");
-        sourceFormats = sourceFormats.entrySet().stream().collect(Collectors.toUnmodifiableMap(
-                Map.Entry::getKey, entry -> Set.copyOf(entry.getValue())));
+        formatRoots = Map.copyOf(Objects.requireNonNull(formatRoots, "formatRoots"));
+        environmentVariables = Map.copyOf(Objects.requireNonNull(environmentVariables, "environmentVariables"));
+        Map<String, Map<String, List<String>>> declarationCopy = new LinkedHashMap<>();
+        Objects.requireNonNull(declarations, "declarations").forEach((format, keys) -> {
+            Map<String, List<String>> keyCopy = new LinkedHashMap<>();
+            keys.forEach((key, templates) -> keyCopy.put(key, List.copyOf(templates)));
+            declarationCopy.put(format, Collections.unmodifiableMap(keyCopy));
+        });
+        declarations = Collections.unmodifiableMap(declarationCopy);
+        origins = Collections.unmodifiableMap(new LinkedHashMap<>(Objects.requireNonNull(origins, "origins")));
         Map<String, List<String>> duplicates = new LinkedHashMap<>();
-        duplicateKeys.forEach((key, templates) -> duplicates.put(key, List.copyOf(templates)));
+        Objects.requireNonNull(duplicateKeys, "duplicateKeys")
+                .forEach((key, templates) -> duplicates.put(key, List.copyOf(templates)));
         duplicateKeys = Collections.unmodifiableMap(duplicates);
-        formatRoots = Map.copyOf(formatRoots);
-        rawFormatRoots = Map.copyOf(rawFormatRoots);
-        environmentVariables = Map.copyOf(environmentVariables);
     }
 
     public boolean isEmpty() {
-        return root.fields().isEmpty() && environmentVariables.isEmpty();
+        return formatRoots.values().stream().allMatch(object -> object.fields().isEmpty())
+                && environmentVariables.isEmpty();
+    }
+
+    public List<String> declaringTemplates(String format, String key) {
+        return declarations.getOrDefault(format, Map.of()).getOrDefault(key, List.of());
     }
 }

@@ -16,7 +16,7 @@ public record JsonConfiguration(PropertyNameConverter converter) {
         Objects.requireNonNull(converter, "converter");
     }
 
-    public String toPropertyName(String propertyKey) {
-        return converter.toPropertyName(propertyKey, ".");
+    public String toPropertyKey(String propertyName) {
+        return converter.toPropertyKey(propertyName, ".");
     }
 }

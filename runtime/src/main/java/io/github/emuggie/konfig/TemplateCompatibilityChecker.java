@@ -19,9 +19,11 @@ import java.time.LocalTime;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.UnaryOperator;
 
 final class TemplateCompatibilityChecker {
 
@@ -30,10 +32,13 @@ final class TemplateCompatibilityChecker {
 
     static void verify(Class<?> targetClass, TemplateSchema schema, KonfigEngine engine) {
         List<String> mismatches = new ArrayList<>();
-        Set<String> boundKeys = new HashSet<>();
-        checkAnnotations(targetClass, "", schema, engine, boundKeys, new HashSet<>(), mismatches);
-        if (!schema.isEmpty()) {
-            checkObject(schema.root(), targetClass, "", schema, boundKeys, mismatches);
+        checkStructure(targetClass, new HashSet<>(), mismatches);
+        if (mismatches.isEmpty() && !schema.isEmpty()) {
+            Coverage coverage = new Coverage();
+            for (KonfigEngine.Binding binding : engine.bindings(targetClass)) {
+                checkBinding(binding, schema, engine, coverage, mismatches);
+            }
+            checkCoverage(targetClass, schema, coverage, mismatches);
         }
         if (!mismatches.isEmpty()) {
             throw new KonfigCompatibilityException(targetClass, mismatches);
@@ -53,14 +58,29 @@ final class TemplateCompatibilityChecker {
         return "Key '" + key + "' is declared in multiple templates " + templates;
     }
 
-    private static void checkAnnotations(
-            Class<?> type,
-            String propertyName,
-            TemplateSchema schema,
-            KonfigEngine engine,
-            Set<String> boundKeys,
-            Set<Class<?>> visiting,
-            List<String> mismatches) {
+    private static final class Coverage {
+
+        private final Map<String, Set<String>> keys = new LinkedHashMap<>();
+        private final Map<String, Set<String>> prefixes = new LinkedHashMap<>();
+
+        void key(String format, String key) {
+            keys.computeIfAbsent(format, ignored -> new LinkedHashSet<>()).add(key);
+        }
+
+        void prefix(String format, String key) {
+            prefixes.computeIfAbsent(format, ignored -> new LinkedHashSet<>()).add(key);
+        }
+
+        boolean covers(String format, String key) {
+            if (keys.getOrDefault(format, Set.of()).contains(key)) {
+                return true;
+            }
+            return prefixes.getOrDefault(format, Set.of()).stream()
+                    .anyMatch(prefix -> key.equals(prefix) || key.startsWith(prefix + "."));
+        }
+    }
+
+    private static void checkStructure(Class<?> type, Set<Class<?>> visiting, List<String> mismatches) {
         if (!visiting.add(type)) {
             return;
         }
@@ -73,64 +93,23 @@ final class TemplateCompatibilityChecker {
                 mismatches.add(exception.getMessage());
                 continue;
             }
-            if (key == null) {
-                if (KonfigEngine.isCollectionField(field)) {
-                    Class<?> elementType = KonfigEngine.collectionElementType(field);
-                    if (elementType != null && hasKeyAnnotations(elementType, new HashSet<>())) {
-                        mismatches.add("Key annotations are not supported inside collection element type "
-                                + elementType.getName() + " of " + fieldName);
-                    }
-                } else if (!KonfigEngine.isLeaf(field.getType())) {
-                    String childName = propertyName.isEmpty() ? field.getName() : propertyName + "." + field.getName();
-                    checkAnnotations(field.getType(), childName, schema, engine, boundKeys, visiting, mismatches);
+            if (key != null) {
+                if (!key.customDeserializer() && !KonfigEngine.isLeaf(field.getType())) {
+                    mismatches.add("Key annotation on " + fieldName + " must be placed on a value field, not an object");
                 }
                 continue;
             }
-            if (!KonfigEngine.isLeaf(field.getType())) {
-                mismatches.add("Key annotation on " + fieldName + " must be placed on a value field, not an object");
-                continue;
-            }
-            if (schema.isEmpty()) {
-                continue;
-            }
-            if (key.environment()) {
-                TemplateScalar scalar = schema.environmentVariables().get(key.name());
-                if (scalar == null) {
-                    mismatches.add("Environment variable '" + key.name() + "' of " + fieldName
-                            + " is not declared by a .env template");
-                } else {
-                    boundKeys.add(engine.toEnvironmentPropertyName(key.name()));
-                    checkNode(scalar, field.getType(), field.getGenericType(), key.name(), schema, boundKeys,
-                            mismatches);
+            if (KonfigEngine.isCollectionField(field)) {
+                Class<?> elementType = KonfigEngine.collectionElementType(field);
+                if (elementType != null && hasKeyAnnotations(elementType, new HashSet<>())) {
+                    mismatches.add("Key annotations are not supported inside collection element type "
+                            + elementType.getName() + " of " + fieldName);
                 }
-                continue;
+            } else if (!KonfigEngine.isLeaf(field.getType())) {
+                checkStructure(field.getType(), visiting, mismatches);
             }
-            String templateKey = key.templateKey(engine.toTemplateKey(key.format(), propertyName));
-            TemplatePath resolved = TemplatePath.resolve(schema.rawFormatRoots().get(key.format()), templateKey);
-            if (resolved == null) {
-                mismatches.add("Key '" + templateKey + "' of " + fieldName + " is not declared by a "
-                        + key.format() + " template" + declaredElsewhere(schema, key.format(), templateKey));
-                continue;
-            }
-            if (!TemplatePath.isValue(resolved.node())) {
-                mismatches.add("Key '" + templateKey + "' of " + fieldName + " must reference a value, not an object");
-                continue;
-            }
-            boundKeys.add(engine.fromTemplateKey(key.format(), resolved.canonicalPath()));
-            checkNode(resolved.node(), field.getType(), field.getGenericType(), templateKey, schema, boundKeys,
-                    mismatches);
         }
         visiting.remove(type);
-    }
-
-    private static String declaredElsewhere(TemplateSchema schema, String format, String templateKey) {
-        List<String> formats = new ArrayList<>();
-        schema.rawFormatRoots().forEach((otherFormat, root) -> {
-            if (!otherFormat.equals(format) && TemplatePath.resolve(root, templateKey) != null) {
-                formats.add(otherFormat);
-            }
-        });
-        return formats.isEmpty() ? "" : " (declared by " + formats + " templates)";
     }
 
     private static boolean hasKeyAnnotations(Class<?> type, Set<Class<?>> visiting) {
@@ -151,47 +130,123 @@ final class TemplateCompatibilityChecker {
         return false;
     }
 
-    private static void checkObject(
-            TemplateObject template,
-            Class<?> targetType,
-            String path,
+    private static void checkBinding(
+            KonfigEngine.Binding binding,
             TemplateSchema schema,
-            Set<String> boundKeys,
+            KonfigEngine engine,
+            Coverage coverage,
             List<String> mismatches) {
-        Map<String, Field> fieldsByName = new LinkedHashMap<>();
-        if (targetType != null) {
-            for (Field field : KonfigEngine.propertiesOf(targetType)) {
-                if (!FieldKey.isAnnotated(field)) {
-                    fieldsByName.put(field.getName(), field);
-                }
+        Field field = binding.field();
+        String fieldName = field.getDeclaringClass().getName() + "." + field.getName();
+        if (binding.custom()) {
+            checkDeserializedType(binding.key(), field, fieldName, mismatches);
+        }
+        List<String> formats = new ArrayList<>();
+        List<String> templates = new ArrayList<>();
+        for (Map.Entry<String, String> entry : binding.keys().entrySet()) {
+            String format = entry.getKey();
+            if (declared(schema, format, entry.getValue())) {
+                formats.add(format);
+                List<String> declaring = schema.declaringTemplates(format, entry.getValue());
+                templates.addAll(declaring.isEmpty() ? List.of(format) : declaring);
             }
         }
-        for (Map.Entry<String, TemplateNode> entry : template.fields().entrySet()) {
-            String fieldName = entry.getKey();
-            String fieldPath = path.isEmpty() ? fieldName : path + "." + fieldName;
-            TemplateNode node = entry.getValue();
-            Field field = fieldsByName.get(fieldName);
-            if (field != null) {
-                List<String> templates = schema.duplicateKeys().get(fieldPath);
-                if (templates != null && TemplatePath.isValue(node)) {
-                    mismatches.add(duplicateMessage(fieldPath, templates)
-                            + "; annotate the fields bound to it with a format annotation");
-                    continue;
-                }
-                checkNode(node, field.getType(), field.getGenericType(), fieldPath, schema, boundKeys, mismatches);
-                continue;
+        if (binding.explicit()) {
+            String format = binding.key().format();
+            String key = binding.key(format);
+            if (formats.isEmpty()) {
+                mismatches.add(KonfigEngine.ENV.equals(format)
+                        ? "Environment variable '" + key + "' of " + fieldName + " is not declared by a .env template"
+                        : "Key '" + key + "' of " + fieldName + " is not declared by a " + format + " template"
+                                + declaredElsewhere(schema, format, key));
+                return;
             }
-            if (TemplatePath.isValue(node) && boundKeys.contains(fieldPath)) {
-                continue;
-            }
-            if (node instanceof TemplateObject objectNode) {
-                checkObject(objectNode, null, fieldPath, schema, boundKeys, mismatches);
-                continue;
-            }
-            mismatches.add(targetType == null
-                    ? "No field is bound to template key '" + fieldPath + "'"
-                    : "Missing property '" + fieldPath + "' on " + targetType.getName());
+            checkDeclaredKey(binding, format, key, schema, engine, coverage, mismatches, fieldName);
+            return;
         }
+        if (formats.isEmpty()) {
+            return;
+        }
+        if (templates.size() > 1) {
+            mismatches.add(duplicateMessage(binding.key(formats.getFirst()), templates)
+                    + "; annotate the fields bound to it with a format annotation");
+            return;
+        }
+        String format = formats.getFirst();
+        checkDeclaredKey(binding, format, binding.key(format), schema, engine, coverage, mismatches, fieldName);
+    }
+
+    private static boolean declared(TemplateSchema schema, String format, String key) {
+        if (KonfigEngine.ENV.equals(format)) {
+            return schema.environmentVariables().containsKey(key);
+        }
+        return TemplatePath.resolve(schema.formatRoots().get(format), key) != null;
+    }
+
+    private static void checkDeclaredKey(
+            KonfigEngine.Binding binding,
+            String format,
+            String key,
+            TemplateSchema schema,
+            KonfigEngine engine,
+            Coverage coverage,
+            List<String> mismatches,
+            String fieldName) {
+        Field field = binding.field();
+        if (KonfigEngine.ENV.equals(format)) {
+            coverage.key(format, key);
+            if (!binding.custom()) {
+                checkNode(schema.environmentVariables().get(key), field.getType(), field.getGenericType(), key,
+                        UnaryOperator.identity(), mismatches);
+            }
+            return;
+        }
+        TemplatePath resolved = TemplatePath.resolve(schema.formatRoots().get(format), key);
+        boolean objectNode = resolved.node() instanceof TemplateObject;
+        if (objectNode && !binding.custom() && !KonfigEngine.isMapField(field)) {
+            mismatches.add("Key '" + key + "' of " + fieldName + " must reference a value, not an object");
+            return;
+        }
+        if (objectNode) {
+            coverage.prefix(format, resolved.canonicalPath());
+        } else {
+            coverage.key(format, resolved.canonicalPath());
+        }
+        if (!binding.custom()) {
+            UnaryOperator<String> namer = name -> engine.toTemplateKey(format, name);
+            checkNode(resolved.node(), field.getType(), field.getGenericType(), key, namer, mismatches);
+        }
+    }
+
+    private static void checkCoverage(
+            Class<?> targetClass, TemplateSchema schema, Coverage coverage, List<String> mismatches) {
+        schema.declarations().forEach((format, keys) -> keys.keySet().forEach(key -> {
+            if (!coverage.covers(format, key)) {
+                mismatches.add("Missing property for " + format + " template key '" + key + "' on "
+                        + targetClass.getName());
+            }
+        }));
+    }
+
+    private static void checkDeserializedType(FieldKey key, Field field, String fieldName, List<String> mismatches) {
+        Class<?> deserializedType = KonfigEngine.rawType(key.deserializedType());
+        if (deserializedType == null || deserializedType == Object.class) {
+            return;
+        }
+        if (!KonfigEngine.boxed(field.getType()).isAssignableFrom(KonfigEngine.boxed(deserializedType))) {
+            mismatches.add("Deserializer " + key.deserializer().getName() + " produces " + deserializedType.getName()
+                    + " but " + fieldName + " is " + field.getType().getName());
+        }
+    }
+
+    private static String declaredElsewhere(TemplateSchema schema, String format, String key) {
+        List<String> formats = new ArrayList<>();
+        schema.formatRoots().forEach((otherFormat, root) -> {
+            if (!otherFormat.equals(format) && TemplatePath.resolve(root, key) != null) {
+                formats.add(otherFormat);
+            }
+        });
+        return formats.isEmpty() ? "" : " (declared by " + formats + " templates)";
     }
 
     private static void checkNode(
@@ -199,21 +254,52 @@ final class TemplateCompatibilityChecker {
             Class<?> fieldType,
             Type genericType,
             String path,
-            TemplateSchema schema,
-            Set<String> boundKeys,
+            UnaryOperator<String> namer,
             List<String> mismatches) {
         switch (node) {
             case TemplateObject objectNode -> {
-                if (KonfigEngine.isLeaf(fieldType)) {
+                if (java.util.Map.class.isAssignableFrom(fieldType)) {
+                    checkMap(objectNode, genericType, path, namer, mismatches);
+                } else if (KonfigEngine.isLeaf(fieldType)) {
                     mismatches.add("Expected object type for '" + path + "' but found " + fieldType.getName());
-                    return;
+                } else {
+                    checkObject(objectNode, fieldType, path, namer, mismatches);
                 }
-                checkObject(objectNode, fieldType, path, schema, boundKeys, mismatches);
             }
             case TemplateCollection collectionNode ->
-                    checkCollection(collectionNode, fieldType, genericType, path, schema, boundKeys, mismatches);
+                    checkCollection(collectionNode, fieldType, genericType, path, namer, mismatches);
             case TemplateScalar scalarNode -> checkScalar(scalarNode, fieldType, path, mismatches);
         }
+    }
+
+    private static void checkObject(
+            TemplateObject template, Class<?> type, String path, UnaryOperator<String> namer, List<String> mismatches) {
+        Map<String, Field> fieldsByKey = new LinkedHashMap<>();
+        for (Field field : KonfigEngine.propertiesOf(type)) {
+            FieldKey key = FieldKey.of(field);
+            fieldsByKey.put(key != null && key.namedExplicitly() ? key.name() : namer.apply(field.getName()), field);
+        }
+        template.fields().forEach((name, node) -> {
+            String fieldPath = path + "." + name;
+            Field field = fieldsByKey.get(name);
+            if (field == null) {
+                mismatches.add("Missing property '" + fieldPath + "' on " + type.getName());
+            } else {
+                checkNode(node, field.getType(), field.getGenericType(), fieldPath, namer, mismatches);
+            }
+        });
+    }
+
+    private static void checkMap(
+            TemplateObject mapNode, Type genericType, String path, UnaryOperator<String> namer, List<String> mismatches) {
+        Type valueType = KonfigEngine.mapValueType(genericType);
+        if (valueType == null) {
+            mismatches.add("Map property '" + path + "' must declare String keys and a concrete value type");
+            return;
+        }
+        Class<?> valueClass = KonfigEngine.rawType(valueType);
+        mapNode.fields().forEach((key, node) ->
+                checkNode(node, valueClass, valueType, path + "." + key, namer, mismatches));
     }
 
     private static void checkCollection(
@@ -221,13 +307,11 @@ final class TemplateCompatibilityChecker {
             Class<?> fieldType,
             Type genericType,
             String path,
-            TemplateSchema schema,
-            Set<String> boundKeys,
+            UnaryOperator<String> namer,
             List<String> mismatches) {
         if (fieldType.isArray()) {
             Class<?> componentType = fieldType.getComponentType();
-            checkNode(collectionNode.element(), componentType, componentType, path + "[]", schema, boundKeys,
-                    mismatches);
+            checkNode(collectionNode.element(), componentType, componentType, path + "[]", namer, mismatches);
             return;
         }
         if (List.class.isAssignableFrom(fieldType)) {
@@ -240,7 +324,7 @@ final class TemplateCompatibilityChecker {
                 mismatches.add("List property '" + path + "' must declare a concrete element type");
                 return;
             }
-            checkNode(collectionNode.element(), elementType, elementType, path + "[]", schema, boundKeys, mismatches);
+            checkNode(collectionNode.element(), elementType, elementType, path + "[]", namer, mismatches);
             return;
         }
         mismatches.add("Expected array or List for '" + path + "' but found " + fieldType.getName());

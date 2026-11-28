@@ -172,6 +172,8 @@ public final class AppSpec {
 
 템플릿은 앱 설정의 계약입니다. 앱이 읽는 모든 키는 필수 여부와 관계없이 템플릿에 선언되어야 하며, 환경 변수만 읽는 설정도 `.env` 템플릿을 지정해야 합니다. 템플릿은 키별 타입과 선언된 입력 포맷도 정합니다. JSON 템플릿에 선언된 키의 값은 JSON source에서 와야 하며, 같은 키의 YAML 값은 타입과 내용이 맞더라도 `.build()`에서 거부됩니다. 키가 없거나 값 타입이 맞지 않는 경우도 예외가 발생합니다.
 
+템플릿 값은 초기값으로도 쓰입니다. `build()`는 템플릿 값을 먼저 적용한 뒤 추가한 source 순서대로 덮어씁니다. 타입 키워드(`DateTime`, `Date`, `Time`, `Instant`)와 `null`은 초기값을 두지 않는다는 뜻이라 적용하지 않습니다. 템플릿이 채운 컬렉션은 이후 source가 통째로 교체할 수 있으며, Map 필드의 템플릿 예시 엔트리는 source의 엔트리와 합쳐집니다. 생성 record에서 `null`로 선언한 키는 `String` 타입이 됩니다.
+
 키 어노테이션이 없는 필드의 키는 전체 템플릿 중 한 곳에만 선언해야 합니다. 템플릿 파일만 보고 값이 어디서 오는지 알 수 있게 하기 위해서입니다. 같은 값 키가 여러 템플릿에 있으면 annotation processor와 런타임 등록 시 오류가 발생합니다. 객체 키는 하위 키가 겹치지 않으면 여러 템플릿에 나눠 선언할 수 있으며 하나의 객체로 합쳐집니다. 같은 키를 한 템플릿은 객체로, 다른 템플릿은 값으로 선언하면 오류입니다.
 
 ### 필드 키 어노테이션
@@ -192,12 +194,40 @@ record Server(
 }
 ```
 
-- 어노테이션: `@Konfig.Json`, `@Konfig.Yaml`, `@Konfig.Toml`, `@Konfig.Xml`, `@Konfig.Properties`, `@Konfig.SystemEnv`. 한 필드에는 하나만 붙일 수 있고, 값 필드에만 붙입니다.
-- 어노테이션 필드는 지정한 포맷의 source에서 지정한 키로만 값을 받습니다. 키는 같은 포맷의 템플릿에 선언되어 있어야 합니다.
+- 어노테이션: `@Konfig.Json`, `@Konfig.Yaml`, `@Konfig.Toml`, `@Konfig.Xml`, `@Konfig.Properties`, `@Konfig.SystemEnv`. 한 필드에는 하나만 붙일 수 있습니다.
+- 어노테이션 필드는 지정한 포맷의 source에서만 값을 받습니다. 키는 같은 포맷의 템플릿에 선언되어 있어야 합니다.
+- 키는 `name` → 어노테이션 `converter` → ValueObject의 포맷별 converter 순서로 정합니다. `name`을 생략하면 필드 이름을 converter로 바꾼 키를 씁니다.
 - `relative`(기본값 `true`)이면 필드를 담은 객체의 경로 기준, `false`이면 템플릿 루트 기준 경로입니다. 키에 `.`이 포함되면 남은 경로 전체를 하나의 키로 먼저 찾고, 없으면 첫 `.` 앞 세그먼트로 내려가 같은 규칙을 반복합니다.
-- `@Konfig.SystemEnv`는 환경 변수 이름을 그대로 사용하며 `env.prefix(...)`를 적용하지 않습니다. 이름은 `.env` 템플릿에 같은 이름으로 선언되어 있어야 합니다.
-- 어노테이션은 converter보다 우선합니다. 여러 필드를 같은 키에 묶을 수 있으며, 같은 키를 여러 템플릿에 선언한 경우에도 그 키에 묶인 필드가 모두 어노테이션을 가지면 허용됩니다.
+- `@Konfig.SystemEnv`는 `env.prefix(...)`를 적용하지 않습니다. 이름은 `.env` 템플릿에 같은 이름으로 선언되어 있어야 합니다.
+- 여러 필드를 같은 키에 묶을 수 있으며, 같은 키를 여러 템플릿에 선언한 경우에도 그 키에 묶인 필드가 모두 어노테이션을 가지면 허용됩니다.
 - 상위 객체 키는 템플릿에 없어도 됩니다. 컬렉션 원소 타입 안의 필드에는 아직 어노테이션을 쓸 수 없습니다.
+
+### 값 deserializer
+
+`deserializer` 속성으로 값을 직접 변환할 수 있습니다. 포맷별 인터페이스를 구현하면 해당 포맷의 원본 노드를 받습니다.
+
+| 포맷 | 인터페이스 | 받는 값 |
+| --- | --- | --- |
+| JSON | `JsonDeserializer<T>` | Jackson `JsonNode` |
+| YAML | `YamlDeserializer<T>` | SnakeYAML이 읽은 Java 값 |
+| TOML | `TomlDeserializer<T>` | tomlj 값(`TomlTable`, `TomlArray`, 스칼라) |
+| XML | `XmlDeserializer<T>` | `org.w3c.dom.Element` |
+| Properties | `PropertiesDeserializer<T>` | `String` 또는 하위 키로 만든 Map/List |
+| 환경 변수 | `SystemEnvDeserializer<T>` | `String` |
+
+```java
+public final class DurationDeserializer implements JsonDeserializer<Duration> {
+    @Override
+    public Duration deserialize(JsonNode node) {
+        return Duration.parse(node.asText());
+    }
+}
+
+record PaymentConfig(@Konfig.Json(deserializer = DurationDeserializer.class) Duration settlementCycle) {
+}
+```
+
+deserializer의 `T`가 필드 타입과 맞지 않으면 호환성 검사에서 오류가 발생합니다. deserializer를 지정한 필드는 객체 타입이어도 되고, 템플릿 키가 객체여도 됩니다. deserializer와 converter 구현은 `INSTANCE` 정적 필드나 인자 없는 생성자를 가져야 합니다.
 
 ## 설정 소스
 
@@ -242,7 +272,7 @@ builder.env
         .prefix("APP");
 ```
 
-JSON과 YAML은 기본적으로 파일의 키와 POJO 속성명이 정확히 일치해야 합니다. kebab-case 또는 snake_case 키를 camelCase 속성으로 바꾸려면 변환기를 명시합니다.
+키는 항상 속성 이름에서 템플릿 키 방향으로 계산하고, 템플릿과 source에서 그 키를 그대로 찾습니다. JSON과 YAML은 기본적으로 파일의 키와 POJO 속성명이 정확히 일치해야 합니다. camelCase 속성을 kebab-case 키로 읽으려면 변환기를 명시합니다. 이때 템플릿에 적힌 철자(예: `service-name`)만 인정하며 `service_name` 같은 다른 표기는 거부됩니다.
 
 ```java
 import io.github.emuggie.konfig.converter.CamelCasePropertyNameConverter;
@@ -254,7 +284,7 @@ builder.json
 
 같은 변환기는 `builder.yaml.converter(...)`에도 사용할 수 있습니다. XML은 기본 속성명 변환기를 사용하며, XML, YAML, JSON에는 구분자 설정이 없습니다.
 
-사용자 정의 변환기는 `PropertyNameConverter` 또는 `SystemEnvNameConverter`를 구현하고 소스의 `converter(...)`에 전달합니다.
+사용자 정의 변환기는 `PropertyNameConverter`(`toPropertyKey`: 속성 이름 → 키) 또는 `SystemEnvNameConverter`를 구현하고 소스의 `converter(...)`에 전달합니다. `.env` 템플릿에는 prefix 없는 이름을 선언하며, `env.prefix(...)`는 실행 시에만 붙습니다.
 
 ## Jakarta Bean Validation
 
@@ -310,4 +340,18 @@ servers:
     port: 9090
 ```
 
-원시 `List`, 와일드카드 요소 타입, Map 타입의 설정 속성은 지원하지 않습니다. 템플릿으로 정의한 설정을 최상위 `Map<String, Object>` 반환값으로 받는 것은 지원합니다.
+컬렉션 값은 하나의 source에서만 받을 수 있습니다. 앞선 source가 이미 채운 컬렉션을 뒤의 source가 다시 채우면 덮어쓰지 않고 오류가 발생합니다. 컬렉션 밖의 값은 뒤의 source가 덮어씁니다.
+
+`Map<String, V>` 속성도 사용할 수 있습니다. 템플릿에서 Map 아래에 적은 키는 값 타입의 예시로만 쓰이며, 실제 source에는 템플릿에 없는 키를 넣을 수 있습니다. 각 값은 템플릿의 첫 번째 예시 값의 타입으로 검증합니다. Map 키는 `String`이어야 하고 값 타입은 구체적으로 선언해야 합니다. Map 엔트리는 source마다 합쳐지며, 같은 키는 뒤의 source가 덮어씁니다.
+
+```yaml
+fees:
+  card: 1.5
+```
+
+```java
+record PaymentConfig(Map<String, Double> fees) {
+}
+```
+
+원시 `List`와 와일드카드 요소 타입은 지원하지 않습니다. 생성 record는 Map 속성을 만들지 않습니다. 템플릿으로 정의한 설정을 최상위 `Map<String, Object>` 반환값으로 받는 것은 지원합니다.

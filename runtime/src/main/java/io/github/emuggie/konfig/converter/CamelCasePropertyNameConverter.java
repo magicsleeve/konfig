@@ -15,11 +15,6 @@ public final class CamelCasePropertyNameConverter implements PropertyNameConvert
         return transformSegments(propertyName, delimiter, this::toKebabCase);
     }
 
-    @Override
-    public String toPropertyName(String propertyKey, String delimiter) {
-        return transformSegments(propertyKey, delimiter, this::toCamelCase);
-    }
-
     private String transformSegments(String value, String delimiter, SegmentConverter converter) {
         if (delimiter.isEmpty()) {
             return converter.convert(value);
@@ -29,23 +24,6 @@ public final class CamelCasePropertyNameConverter implements PropertyNameConvert
             segments[i] = converter.convert(segments[i]);
         }
         return String.join(delimiter, segments);
-    }
-
-    private String toCamelCase(String value) {
-        StringBuilder result = new StringBuilder(value.length());
-        boolean capitalize = false;
-        boolean hasSeparator = value.chars().anyMatch(character ->
-                character == '-' || character == '_' || Character.isWhitespace(character));
-        String input = hasSeparator ? value.toLowerCase(Locale.ROOT) : value;
-        for (char character : input.toCharArray()) {
-            if (character == '-' || character == '_' || Character.isWhitespace(character)) {
-                capitalize = result.length() > 0;
-            } else {
-                result.append(capitalize ? Character.toUpperCase(character) : character);
-                capitalize = false;
-            }
-        }
-        return result.toString();
     }
 
     private String toKebabCase(String value) {

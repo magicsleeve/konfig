@@ -1,0 +1,21 @@
+shop:
+  name: konfig-shop
+  open: true
+  maxOrders: 100
+  revenueTarget: 5000000000
+  tagline: null
+  owner:
+    name: alice
+    contact:
+      email: alice@example.com
+      phone: null
+  categories:
+    - books
+    - music
+  warehouses:
+    - code: SEL
+      capacity: 1200
+      active: true
+    - code: BUS
+      capacity: 800
+      active: false

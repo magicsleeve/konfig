@@ -1,12 +1,16 @@
 package io.github.emuggie.konfig;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import io.github.emuggie.konfig.deserializer.JsonDefaultDeserializer;
+import io.github.emuggie.konfig.deserializer.TomlDefaultDeserializer;
+import io.github.emuggie.konfig.deserializer.XmlDefaultDeserializer;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.StringReader;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -16,10 +20,10 @@ import javax.xml.XMLConstants;
 import javax.xml.parsers.DocumentBuilder;
 import javax.xml.parsers.DocumentBuilderFactory;
 import javax.xml.parsers.ParserConfigurationException;
+import org.tomlj.Toml;
+import org.tomlj.TomlParseResult;
 import org.w3c.dom.Document;
 import org.w3c.dom.Element;
-import org.w3c.dom.Node;
-import org.w3c.dom.NodeList;
 import org.xml.sax.InputSource;
 import org.xml.sax.SAXException;
 import org.xml.sax.SAXParseException;
@@ -27,22 +31,59 @@ import org.xml.sax.helpers.DefaultHandler;
 import org.yaml.snakeyaml.LoaderOptions;
 import org.yaml.snakeyaml.Yaml;
 import org.yaml.snakeyaml.constructor.SafeConstructor;
-import org.tomlj.Toml;
-import org.tomlj.TomlArray;
-import org.tomlj.TomlParseResult;
-import org.tomlj.TomlTable;
 
 final class StructuredConfigurationLoader {
 
     private static final ObjectMapper JSON_MAPPER = new ObjectMapper();
 
+    record SourceDocument(Object root, Map<String, Object> values) {
+    }
+
+    @FunctionalInterface
+    interface StreamParser {
+        SourceDocument parse(InputStream input) throws IOException;
+    }
+
     private StructuredConfigurationLoader() {
     }
 
-    static Map<String, Object> loadYaml(Path path) throws IOException {
+    static SourceDocument read(Path path, StreamParser parser) throws IOException {
         try (InputStream input = Files.newInputStream(path)) {
-            return loadYaml(input);
+            return parser.parse(input);
         }
+    }
+
+    static SourceDocument yaml(InputStream input) {
+        return yamlDocument(newYaml().load(input));
+    }
+
+    static SourceDocument yaml(String source) {
+        return yamlDocument(newYaml().load(Objects.requireNonNull(source, "source")));
+    }
+
+    static SourceDocument json(InputStream input) throws IOException {
+        return jsonDocument(JSON_MAPPER.readTree(input));
+    }
+
+    static SourceDocument json(String source) throws IOException {
+        return jsonDocument(JSON_MAPPER.readTree(Objects.requireNonNull(source, "source")));
+    }
+
+    static SourceDocument toml(InputStream input) throws IOException {
+        return tomlDocument(parseToml(new String(input.readAllBytes(), StandardCharsets.UTF_8)));
+    }
+
+    static SourceDocument toml(String source) throws IOException {
+        return tomlDocument(parseToml(Objects.requireNonNull(source, "source")));
+    }
+
+    static SourceDocument xml(InputStream input) throws IOException {
+        return xmlDocument(parseXml(new InputSource(input), "resource"));
+    }
+
+    static SourceDocument xml(String source) throws IOException {
+        return xmlDocument(parseXml(new InputSource(new StringReader(Objects.requireNonNull(source, "source"))),
+                "string"));
     }
 
     static Map<String, Object> loadYamlTree(InputStream input) {
@@ -50,68 +91,68 @@ final class StructuredConfigurationLoader {
         if (document == null) {
             return Map.of();
         }
-        if (!(document instanceof Map<?, ?> mapping)) {
-            throw new IllegalArgumentException("YAML configuration root must be a mapping");
-        }
-        return normalizeTreeMap(mapping, "YAML configuration keys must be strings");
-    }
-
-    static Map<String, Object> loadYaml(String source) {
-        return flattenYaml(newYaml().load(Objects.requireNonNull(source, "source")));
-    }
-
-    static Map<String, Object> loadYaml(InputStream input) {
-        return flattenYaml(newYaml().load(input));
-    }
-
-    private static Yaml newYaml() {
-        return new Yaml(new SafeConstructor(new LoaderOptions()));
-    }
-
-    private static Map<String, Object> flattenYaml(Object document) {
-        Map<String, Object> values = new LinkedHashMap<>();
-        flattenYaml(document, new ArrayList<>(), values);
-        return values;
-    }
-
-    static Map<String, Object> loadJson(Path path) throws IOException {
-        try (InputStream input = Files.newInputStream(path)) {
-            return loadJson(input);
-        }
-    }
-
-    static Map<String, Object> loadJson(InputStream input) throws IOException {
-        return flattenJson(JSON_MAPPER.readValue(input, Object.class));
+        return rootMap(document, "YAML configuration root must be a mapping", "YAML configuration keys must be strings");
     }
 
     static Map<String, Object> loadJsonTree(InputStream input) throws IOException {
         Object document = JSON_MAPPER.readValue(input, Object.class);
-        if (!(document instanceof Map<?, ?> mapping)) {
-            throw new IllegalArgumentException("JSON configuration root must be an object");
-        }
-        return normalizeTreeMap(mapping, "JSON configuration keys must be strings");
-    }
-
-    static Map<String, Object> loadJson(String source) throws IOException {
-        return flattenJson(JSON_MAPPER.readValue(Objects.requireNonNull(source, "source"), Object.class));
-    }
-
-    static Map<String, Object> loadToml(Path path) throws IOException {
-        try (InputStream input = Files.newInputStream(path)) {
-            return loadToml(input);
-        }
-    }
-
-    static Map<String, Object> loadToml(InputStream input) throws IOException {
-        return flattenToml(parseToml(new String(input.readAllBytes(), StandardCharsets.UTF_8)));
+        return rootMap(document, "JSON configuration root must be an object", "JSON configuration keys must be strings");
     }
 
     static Map<String, Object> loadTomlTree(InputStream input) throws IOException {
         return tomlTree(parseToml(new String(input.readAllBytes(), StandardCharsets.UTF_8)));
     }
 
-    static Map<String, Object> loadToml(String source) throws IOException {
-        return flattenToml(parseToml(Objects.requireNonNull(source, "source")));
+    static Map<String, Object> loadXmlTree(InputStream input, String location) throws IOException {
+        Object root = XmlDefaultDeserializer.INSTANCE.deserialize(
+                parseXml(new InputSource(input), location).getDocumentElement());
+        if (root instanceof Map<?, ?> mapping) {
+            return normalizeTreeMap(mapping, "XML configuration keys must be strings");
+        }
+        return Map.of();
+    }
+
+    private static SourceDocument yamlDocument(Object document) {
+        Map<String, Object> values = new LinkedHashMap<>();
+        if (document != null) {
+            flatten(rootMap(document, "YAML configuration root must be a mapping",
+                    "YAML configuration keys must be strings"), new ArrayList<>(), values);
+        }
+        return new SourceDocument(document == null ? Map.of() : document, values);
+    }
+
+    private static SourceDocument jsonDocument(JsonNode node) {
+        Object document = JsonDefaultDeserializer.INSTANCE.deserialize(node);
+        Map<String, Object> values = new LinkedHashMap<>();
+        flatten(rootMap(document, "JSON configuration root must be an object", "JSON configuration keys must be strings"),
+                new ArrayList<>(), values);
+        return new SourceDocument(node, values);
+    }
+
+    private static SourceDocument tomlDocument(TomlParseResult result) {
+        Map<String, Object> values = new LinkedHashMap<>();
+        flatten(tomlTree(result), new ArrayList<>(), values);
+        return new SourceDocument(result, values);
+    }
+
+    private static SourceDocument xmlDocument(Document document) {
+        Element root = document.getDocumentElement();
+        Map<String, Object> values = new LinkedHashMap<>();
+        if (XmlDefaultDeserializer.INSTANCE.deserialize(root) instanceof Map<?, ?> mapping) {
+            flatten(mapping, new ArrayList<>(), values);
+        }
+        return new SourceDocument(root, values);
+    }
+
+    private static Map<String, Object> rootMap(Object document, String rootMessage, String keyMessage) {
+        if (!(document instanceof Map<?, ?> mapping)) {
+            throw new IllegalArgumentException(rootMessage);
+        }
+        return normalizeTreeMap(mapping, keyMessage);
+    }
+
+    private static Yaml newYaml() {
+        return new Yaml(new SafeConstructor(new LoaderOptions()));
     }
 
     private static TomlParseResult parseToml(String source) throws IOException {
@@ -122,58 +163,17 @@ final class StructuredConfigurationLoader {
         return result;
     }
 
+    @SuppressWarnings("unchecked")
     private static Map<String, Object> tomlTree(TomlParseResult result) {
-        return normalizeTreeMap(result.toMap(), "TOML configuration keys must be strings");
+        return normalizeTreeMap((Map<String, Object>) TomlDefaultDeserializer.INSTANCE.deserialize(result),
+                "TOML configuration keys must be strings");
     }
 
-    private static Map<String, Object> flattenToml(TomlParseResult result) {
-        Map<String, Object> values = new LinkedHashMap<>();
-        flatten(tomlTree(result), new ArrayList<>(), values);
-        return values;
-    }
-
-    private static Map<String, Object> flattenJson(Object document) {
-        if (!(document instanceof Map<?, ?> mapping)) {
-            throw new IllegalArgumentException("JSON configuration root must be an object");
-        }
-        Map<String, Object> values = new LinkedHashMap<>();
-        flatten(mapping, new ArrayList<>(), values);
-        return values;
-    }
-
-    static Map<String, Object> loadXml(Path path) throws IOException {
-        try (InputStream input = Files.newInputStream(path)) {
-            return flattenXml(parseXml(input, path.toString()));
-        }
-    }
-
-    static Map<String, Object> loadXml(InputStream input) throws IOException {
-        return flattenXml(parseXml(input, "resource"));
-    }
-
-    static Map<String, Object> loadXmlTree(InputStream input, String location) throws IOException {
-        Object root = elementValue(parseXml(input, location).getDocumentElement());
-        if (root instanceof Map<?, ?> mapping) {
-            return normalizeTreeMap(mapping, "XML configuration keys must be strings");
-        }
-        return Map.of();
-    }
-
-    private static Document parseXml(InputStream input, String location) throws IOException {
+    private static Document parseXml(InputSource input, String location) throws IOException {
         try {
             return newXmlBuilder().parse(input);
         } catch (ParserConfigurationException | SAXException exception) {
             throw new IOException("Unable to parse XML configuration " + location, exception);
-        }
-    }
-
-    static Map<String, Object> loadXml(String source) throws IOException {
-        Objects.requireNonNull(source, "source");
-        try {
-            InputSource input = new InputSource(new StringReader(source));
-            return flattenXml(newXmlBuilder().parse(input));
-        } catch (ParserConfigurationException | SAXException exception) {
-            throw new IOException("Unable to parse XML configuration string", exception);
         }
     }
 
@@ -202,70 +202,6 @@ final class StructuredConfigurationLoader {
         return builder;
     }
 
-    private static Map<String, Object> flattenXml(Document document) {
-        Map<String, Object> values = new LinkedHashMap<>();
-        Object root = elementValue(document.getDocumentElement());
-        if (root instanceof Map<?, ?> mapping) {
-            flatten(mapping, new ArrayList<>(), values);
-        }
-        return values;
-    }
-
-    private static void flattenYaml(Object node, List<String> path, Map<String, Object> values) {
-        if (node instanceof Map<?, ?> map) {
-            for (Map.Entry<?, ?> entry : map.entrySet()) {
-                if (!(entry.getKey() instanceof String key)) {
-                    throw new IllegalArgumentException("YAML configuration keys must be strings");
-                }
-                path.add(key);
-                flattenYaml(entry.getValue(), path, values);
-                path.removeLast();
-            }
-        } else if (node instanceof List<?> items && !path.isEmpty()) {
-            values.put(String.join(".", path), items);
-        } else if (node instanceof List<?>) {
-            throw new IllegalArgumentException("YAML configuration root must be a mapping");
-        } else if (!path.isEmpty()) {
-            values.put(String.join(".", path), node);
-        } else if (node != null) {
-            throw new IllegalArgumentException("YAML configuration root must be a mapping");
-        }
-    }
-
-    private static Object elementValue(Element element) {
-        List<Element> children = childElements(element);
-        if (children.isEmpty()) {
-            return element.getTextContent().trim();
-        }
-
-        Map<String, List<Element>> grouped = new LinkedHashMap<>();
-        for (Element child : children) {
-            grouped.computeIfAbsent(elementName(child), ignored -> new ArrayList<>()).add(child);
-        }
-        if (grouped.size() == 1) {
-            Map.Entry<String, List<Element>> entry = grouped.entrySet().iterator().next();
-            if (entry.getValue().size() > 1 || isCollectionWrapper(elementName(element), entry.getKey())) {
-                return entry.getValue().stream().map(StructuredConfigurationLoader::elementValue).toList();
-            }
-        }
-
-        Map<String, Object> values = new LinkedHashMap<>();
-        grouped.forEach((name, elements) -> {
-            if (elements.size() > 1) {
-                values.put(name, elements.stream().map(StructuredConfigurationLoader::elementValue).toList());
-            } else {
-                values.put(name, elementValue(elements.getFirst()));
-            }
-        });
-        return values;
-    }
-
-    private static boolean isCollectionWrapper(String parent, String child) {
-        return parent.equals(child + "s")
-                || parent.equals(child + "es")
-                || (parent.endsWith("ies") && child.equals(parent.substring(0, parent.length() - 3) + "y"));
-    }
-
     private static void flatten(Object node, List<String> path, Map<String, Object> values) {
         if (node instanceof Map<?, ?> mapping) {
             mapping.forEach((key, value) -> {
@@ -276,18 +212,6 @@ final class StructuredConfigurationLoader {
         } else if (!path.isEmpty()) {
             values.put(String.join(".", path), node);
         }
-    }
-
-    private static List<Element> childElements(Element element) {
-        List<Element> children = new ArrayList<>();
-        NodeList nodes = element.getChildNodes();
-        for (int i = 0; i < nodes.getLength(); i++) {
-            Node node = nodes.item(i);
-            if (node instanceof Element child) {
-                children.add(child);
-            }
-        }
-        return children;
     }
 
     private static Map<String, Object> normalizeTreeMap(Map<?, ?> mapping, String nonStringKeyMessage) {
@@ -302,12 +226,6 @@ final class StructuredConfigurationLoader {
     }
 
     private static Object normalizeTreeValue(Object value, String nonStringKeyMessage) {
-        if (value instanceof TomlTable table) {
-            return normalizeTreeMap(table.toMap(), nonStringKeyMessage);
-        }
-        if (value instanceof TomlArray array) {
-            return normalizeTreeValue(array.toList(), nonStringKeyMessage);
-        }
         if (value instanceof Map<?, ?> nestedMap) {
             return normalizeTreeMap(nestedMap, nonStringKeyMessage);
         }
@@ -319,9 +237,5 @@ final class StructuredConfigurationLoader {
             return normalized;
         }
         return value;
-    }
-
-    private static String elementName(Element element) {
-        return element.getLocalName() == null ? element.getTagName() : element.getLocalName();
     }
 }

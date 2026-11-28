@@ -19,11 +19,6 @@ class SourcePrecedenceTest {
             public String toPropertyKey(String propertyName, String delimiter) {
                 return propertyName.replace(".", delimiter);
             }
-
-            @Override
-            public String toPropertyName(String propertyKey, String delimiter) {
-                return propertyKey.replace(delimiter, ".");
-            }
         };
         SystemEnvNameConverter environmentConverter = new SystemEnvNameConverter() {
             @Override

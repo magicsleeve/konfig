@@ -81,20 +81,12 @@ class EnvironmentSourcesTest {
         SystemEnvNameConverter converter = new SystemEnvNameConverter() {
             @Override
             public String toSystemEnvName(String propertyName, String delimiter) {
-                return switch (propertyName) {
-                    case "APP" -> "APP";
-                    case "APP::servers" -> "APP_SERVERS";
-                    default -> "UNMATCHED";
-                };
+                return propertyName.equals("APP::servers::0::name") ? "PATH" : "UNMATCHED";
             }
 
             @Override
             public String toPropertyName(String systemEnvName, String delimiter) {
-                return switch (systemEnvName) {
-                    case "APP" -> "APP";
-                    case "PATH" -> "APP::servers::0::name";
-                    default -> "";
-                };
+                return systemEnvName;
             }
         };
 
