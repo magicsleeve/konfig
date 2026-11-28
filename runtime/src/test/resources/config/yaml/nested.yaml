@@ -1,0 +1,5 @@
+serviceName: gateway
+server_name: exact
+server:
+  host: from-yaml
+  port: 8080

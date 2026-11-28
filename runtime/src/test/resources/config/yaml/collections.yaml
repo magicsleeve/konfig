@@ -1,0 +1,4 @@
+server:
+  ports: [80, 443]
+  codes: [200, 404]
+  tags: [alpha, beta]

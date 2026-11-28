@@ -1,0 +1,6 @@
+{
+  "server": {
+    "host": "from-json",
+    "port": 9000
+  }
+}

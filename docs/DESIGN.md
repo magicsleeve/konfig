@@ -1,0 +1,258 @@
+# Konfig 설계 및 의사결정 문서
+
+이 문서는 `konfig`의 재설계 방향과, 구현 중 내린 설계 결정 및 **다음 세션에서 확인/결정해야 할 미결 사항**을 관리합니다.
+
+---
+
+## 1. 전체 아키텍처 개요
+
+### 1.1 모듈 구조
+
+```
+:runtime       — 런타임 바인딩 엔진 + APT 프로세서 + 메인 Konfig 진입점
+:plugins:gradle — Gradle 플러그인 (source set 및 코드 생성 설정, :runtime 의존)
+:plugins:maven — Maven 플러그인 (Spec 선행 컴파일 + 컴파일러 설정, :runtime 비의존)
+```
+
+`:runtime` 단일 JAR이 두 가지 역할을 한다 (Lombok 방식):
+- `annotationProcessor` 의존성 → APT 프로세서 실행 (빌드 타임 클래스 생성)
+- `implementation` 의존성 → 런타임 바인딩 실행
+
+### 1.2 핵심 흐름
+
+```
+[빌드 타임 — APT 프로세서]
+  1. src/konfig/java Spec과 main source tree에서 자동 탐지한 Spec을 먼저 컴파일
+  2. Spec 클래스 인스턴스화 → 메서드 호출 → Konfig.ValueObject 객체 수집
+  3. Konfig.ValueObject.templatePaths()를 Spec classpath에서 읽어 템플릿 파싱
+  4. 선언 타입은 호환성 검사, 선언 타입이 없으면 Java record 생성 → main 컴파일에 포함
+
+[런타임 — Konfig 진입점]
+  1. 사용자 코드가 APT 생성 접근자(`com.example.konfig.AppSpec.appConfig()`)를 호출
+  2. 생성 접근자는 인스턴스 Spec을 정적 필드에 보관하고 해당 메서드를 직접 호출한다 (정적 Spec 메서드는 바로 호출)
+  3. 전달된 ValueObject를 레지스트리에 등록하고 타깃 클래스·템플릿 호환성을 검증한다. 이후 최초 등록된 정의를 재사용
+  4. 반환된 타입 지정 ValueObject에 필요하면 파일/환경 소스를 추가한 복사본을 만들고 `build()`에서 로드·검증
+```
+
+### 1.3 Konfig.ValueObject 내 템플릿 vs 실제 파일 분리 원칙
+
+`Konfig.ValueObject.Builder`는 **두 종류의 파일 경로**를 받는다:
+
+| 역할 | 메서드 | 목적 |
+|---|---|---|
+| **템플릿 (스키마 정의)** | `.template(classpathPath)`, `.templates(classpathPaths...)` | APT 프로세서가 읽어 클래스 생성 / 런타임 등록 시 호환성 검사 |
+| **실제 설정 입력 (런타임 값)** | `.yaml.file()`, `.toml.file()`, `.resource()` 등 | 파일시스템 또는 classpath 리소스에서 런타임 값 로딩 |
+
+템플릿은 키별 타입과 선언 포맷을 계약으로 정의한다. JSON 템플릿에 선언된 키는 JSON source로만 제공할 수 있다. YAML 템플릿에도 같은 키가 선언된 경우에는 YAML source도 허용된다. `.build()`는 각 source에서 넘어온 키가 스키마에 있는지, 키에 허용된 포맷인지, 값의 타입이 맞는지 검증한다.
+
+여러 템플릿에 같은 키 경로가 선언되면 annotation processor가 두 템플릿 경로를 포함한 컴파일 경고를 출력한다. 중복 키 정의는 허용하며, 스키마를 병합할 때 중복 scalar 정의는 뒤에 지정한 템플릿의 타입 정보를 사용한다.
+
+```java
+@Konfig.Configuration
+class MySpec {
+    Konfig.ValueObject<?> appConfig() {
+        Konfig.ValueObject.Builder<?> builder = Konfig.ValueObject.builder();
+        builder.template("templates/base.yaml")
+                .template("templates/extra.yaml");
+        return builder.build();
+    }
+}
+```
+
+`configure(...)`는 Builder 옵션을 설정하는 커스터마이저다. Spec에는 템플릿을 지정하고, 실제 파일 입력은 반환된 ValueObject에 `.file(...)`을 호출해 추가한다. 실제 값 로드와 객체 생성은 `ValueObject.build()` 호출 시점에 이뤄진다. 템플릿으로 생성한 설정 모델은 최상위 `Map<String, Object>` 형태로도 반환할 수 있다.
+
+```java
+AppConfig config = com.example.konfig.MySpec.appConfig()
+        .file("config/runtime.yaml")
+        .resource("config/overrides.json")
+        .build();
+```
+
+`.file(path)`는 실행 중인 프로세스의 파일시스템에서 읽으며, 상대 경로는 현재 작업 디렉터리를 기준으로 해석한다. 빌드 입력 디렉터리인 `src/main/resources/...`를 실행 경로로 쓰면 안 된다. `.resource(path)`는 타깃 클래스의 classloader에서 YAML, JSON, TOML, XML, Properties 리소스를 읽는다. 경로는 classpath 루트 기준이며, 패키징된 리소스나 의존 JAR에 포함된 설정 파일은 이 경로로 로드한다. 두 source 모두 확장자로 입력을 파싱하고, 키별로 선언된 템플릿 포맷과 타입을 검증한다.
+
+템플릿 경로는 classpath 루트 기준이다. 빌드 시 APT는 konfig source set과 main resources를 포함한 runtime classpath에서, 런타임에는 Spec 클래스의 classloader에서 같은 경로로 읽는다. 따라서 템플릿은 JAR에 함께 패키징되어 배포 환경에서도 검증할 수 있다.
+
+---
+
+## 2. 현재 확정된 설계 결정
+
+### 2.1 Konfig.Configuration 어노테이션
+
+- `io.github.emuggie.konfig.Konfig.Configuration` — `@interface`
+- `@Retention(RUNTIME)`, `@Target({TYPE, METHOD})`
+- 어노테이션 속성에는 템플릿 경로를 두지 않는다 — 모든 설정은 메서드가 반환하는 `Konfig.ValueObject` 객체에 담긴다
+- 클래스에 `@Konfig.Configuration`이 있으면 `Konfig.ValueObject`를 반환하는 모든 무인자 메서드를 대상으로 함
+- 메서드에 개별 `@Konfig.Configuration`이 있으면 그것만 대상으로 함
+- 어노테이션은 필수다. 런타임 `register`/`valueObject`도 어노테이션이 없는 클래스는 거부한다
+- ValueObject에는 이름이 없다. Spec 클래스와 메서드 이름이 식별자이며, 생성 접근자가 이를 클래스 참조로 고정한다
+
+### 2.2 타깃 클래스 결정 규칙 (KonfigSpecs)
+
+별도 모드 값 없이 **선언 타입(declared type)** 유무 하나로 결정한다. `KonfigSpecs.Entry`는 `declaredType`(없으면 `null`)과 `targetClassName`만 가진다.
+
+**선언 타입이 있는 경우 (사용자 타입)**:
+- `Konfig.ValueObject<MyConfig>`처럼 구체적인 사용자 클래스가 제네릭에 명시된 경우
+- 또는 `Konfig.ValueObject.builder(MyConfig.class)`로 클래스 토큰을 직접 전달한 경우
+- 대상: 사용자가 직접 작성한 클래스 (Spec 컴파일 시점에 존재해야 함)
+- 동작: 템플릿과 호환성 검사(APT, 런타임 등록 시) 후 바인딩. 클래스는 생성하지 않는다
+
+**선언 타입이 없는 경우 (생성 타입)**:
+- Raw `Konfig.ValueObject`, `Konfig.ValueObject<?>`, `Konfig.ValueObject<Object>`, `Konfig.ValueObject<Map<...>>` 인 경우
+- 대상: APT가 템플릿으로 생성하는 record (Spec 컴파일 시 아직 없어도 됨). Map 반환 선언은 생성 record를 내부 모델로 사용해 `Map<String, Object>`로 변환한다
+- 동작: `targetPackage` + `className` 조합의 `targetClassName`을 조회 후 바인딩한다. `targetPackage`를 생략하면 Spec의 하위 `konfig` 패키지를 기본값으로 사용한다
+- 생성 record는 템플릿에서 만들어지므로 호환성 검사를 하지 않는다. 필드명은 템플릿 키를 Java 식별자로 변환한 것이라(`service-name` → `serviceName`) 현재 검사 규칙을 적용하면 오히려 실패한다
+
+구분이 필요한 이유는 "타입의 소유자"가 다르기 때문이다. 사용자 타입은 검증 대상이고, 생성 타입은 생성 대상이다.
+
+### 2.3 클래스 이름 기본값 규칙
+
+- `Konfig.ValueObject.Builder.className(...)` 명시 시 해당 이름 사용
+- 생략 시 메서드 이름을 PascalCase 변환 (예: `appConfig()` → `AppConfig`)
+
+### 2.4 Konfig 메인 클래스와 생성 접근자
+
+- 결정: 런타임 진입점은 APT가 생성한 접근자다. 문자열 이름 조회(`load(name)`, `of(name)`)와 패키지 스캔은 두지 않는다
+  - 이유: "어떤 Spec이 있는가"를 빌드(소스 set)와 런타임(스캔 패키지·이름 문자열)이 따로 알면 둘을 사람이 맞춰야 하고, 실수는 런타임에야 드러난다. 접근자는 Spec을 클래스 참조로 가리키므로 불일치가 컴파일 오류가 된다
+- 공개 API:
+  - `Konfig.valueObject(Class<?> spec, String method, Class<T> type, ValueObject<?> configured, boolean checkCompatibility)`: 생성 접근자가 Spec 메서드를 직접 호출한 결과와 함께 호출한다. 최초 등록 시 검증하고 등록된 타입 지정 `ValueObject<T>`를 반환한다. 메서드가 없거나 타깃 타입이 다르면 예외
+  - `Konfig.valueObject(Class<?> spec, String method, Class<T> type)`: 수동 접근용이다. reflection으로 Spec을 찾아 호출하고 등록한다
+  - `Konfig.register(Class<?>... specs)`: 기동 시 일괄 검증이 필요할 때 사용한다. 플러그인 없이 쓸 때도 이 두 API를 직접 호출한다
+- 레지스트리는 프로세스 전역 하나이며 Spec 클래스 → 메서드 이름 → 등록 정보로 보관한다. 같은 Spec의 재등록은 무시한다
+- 같은 타깃 타입을 여러 메서드가 써도 된다(이름 기반 조회가 없으므로 모호성이 없다)
+- 등록 실패(타깃 클래스 없음, 템플릿 불일치)는 해당 Spec만 등록되지 않게 하고 예외를 던진다
+- 반환된 ValueObject는 불변이다. `.file(...)`, `.resource(...)`, `.env()`는 새 복사본을 만들고 `.build()`에서 객체 생성 및 Bean Validation을 수행한다. 템플릿 호환성은 등록 시 검증했으므로 다시 검사하지 않는다
+
+```java
+AppConfig config = com.example.konfig.AppSpec.appConfig().build();
+AppConfig overridden = com.example.konfig.AppSpec.appConfig().file("config/override.yaml").env().build();
+```
+
+생성 접근자 규칙:
+- Spec의 하위 `konfig` 패키지에 Spec과 같은 이름의 접근자 클래스를 생성한다(`com.example.AppSpec` → `com.example.konfig.AppSpec`). 중첩 클래스는 바깥 클래스 이름을 이어 붙인다(`Outer.InnerSpec` → `OuterInnerSpec`)
+- 인스턴스 Spec 메서드가 있으면 접근자에 `private static final Spec SPEC = new Spec()`를 생성한다. 접근자는 reflection 대신 `SPEC.method()`를 직접 호출해 IDE 참조 추적과 컴파일 타임 시그니처 검사를 지원한다
+- Spec 메서드마다 같은 이름의 `public static Konfig.ValueObject<T>` 메서드를 생성한다. `T`는 선언 타입 또는 생성 record
+- `java.lang.Object` 메서드와 이름이 겹치는 Spec 메서드(`toString` 등)는 빌드 오류
+- 접근자 이름이 생성 record 이름과 겹치면 빌드 오류
+
+### 2.5 APT 프로세서 위치 및 역할
+
+- `:runtime` 모듈에 포함 (Lombok 방식 — 단일 JAR)
+- 사용자 Gradle 설정:
+  ```kotlin
+  plugins {
+      id("io.github.emuggie.konfig")
+  }
+
+  dependencies {
+      implementation("io.github.emuggie:konfig-runtime:x.x.x")
+  }
+  ```
+  플러그인이 runtime을 `annotationProcessor`에 추가한다. `src/konfig/java`와 main source tree에서 발견한 Spec을 main 컴파일 전에 컴파일하며, main source tree의 다른 타입을 Spec이 참조할 수 있도록 sourcepath를 설정한다. konfig 출력은 main의 compile/runtime classpath에 포함된다. 출력(클래스와 템플릿)은 `compileJava`의 입력으로 선언되어 템플릿만 바뀌어도 record가 다시 생성된다
+- APT 프로세서 동작:
+  1. 컴파일된 konfig 출력에서 `@Konfig.Configuration` 클래스 탐색
+  2. Spec 클래스 인스턴스화 → 메서드 호출 → `Konfig.ValueObject` 객체 수집
+  3. 모든 `ValueObject`에 템플릿 경로가 하나 이상 있는지 확인하고, 없으면 컴파일 오류
+  4. `Konfig.ValueObject.templatePaths()`를 Spec classloader에서 읽어 템플릿 파싱
+  5. `TemplateSchemaParser` 로 스키마 추출
+  6. 선언 타입은 호환성 검사, 선언 타입이 없으면 Java `record` 소스 파일 생성 (`Filer.createSourceFile()`)
+  7. Spec마다 타입 지정 접근자 클래스 생성
+- APT는 런타임 등록 정보(카탈로그)를 만들지 않는다. 빌드 시 Spec 탐색은 konfig source set 출력 디렉터리를 직접 순회한다
+
+### 2.6 템플릿 파싱 및 타입 규칙
+
+- 지원 포맷: YAML, JSON, TOML, Properties, XML, `.env`
+- `.env`는 한 줄에 `KEY=value`를 사용하고, `#` 주석과 따옴표로 감싼 값을 허용한다
+- `.env` 키는 `SystemEnvConfiguration`의 이름 변환 규칙으로 속성 경로로 변환하며, `env.prefix(...)`는 제거하지 않는다
+- `.env` 템플릿의 변수 치환은 지원하지 않는다
+- 초기 타입 키워드: `"DateTime"` → `DATE_TIME`, `"Date"` → `DATE`, `"Time"` → `TIME`, `"Instant"` → `INSTANT`
+- YAML/JSON 리터럴: 입력 타입 그대로 (`Boolean`, `Integer`, `Long`, `Double`, `String`)
+- Properties/XML/`.env`: 타입 키워드 우선, 아니면 숫자/불리언 추론, 아니면 `String`
+
+### 2.7 호환성 검사 정책
+
+- 템플릿에 정의된 키가 Java 클래스에 없으면 오류
+- Java 클래스에만 있는 추가 필드는 허용 (env 전용 필드 등)
+- 선언 타입이 있는 경우에만 런타임 호환성 검사 실행
+- 런타임에는 등록 시점에 한 번 검사하고, 이후 조회에서는 반복하지 않는다
+- APT 단계에서도 동일 검사 수행 (빌드 타임 조기 발견). APT를 거치지 않은 Spec(main 또는 외부 JAR에 둔 Spec)은 런타임 등록 시 검사로 보완한다
+- APT 단계에서는 선언 타입 유무와 관계없이 템플릿이 필수이며, 누락 시 오류
+
+---
+
+## 3. 미구현 항목 및 작업 순서
+
+### 3.1 Runtime 확정 작업
+
+완료:
+
+1. **`Konfig.Configuration` 어노테이션**: 메인 진입점에 중첩 선언
+2. **`Konfig` 메인 클래스**: 정적 `register()`, `valueObject()` 외부 API
+3. **`ValueObject.name()`**: 제거 — Spec 클래스와 메서드가 식별자
+4. **`KonfigSpecs` 내부화**: 외부 공개 API를 `Konfig`으로 통합
+5. **런타임 레지스트리**: Spec을 처음 쓸 때(또는 `register` 시) 등록하고 이후 재사용
+
+### 3.2 APT 프로세서 구현 (Phase 2 — runtime 모듈 내)
+
+완료:
+
+- `javax.annotation.processing.AbstractProcessor` 상속
+- `src/konfig/java`와 main source tree에서 발견한 Spec을 먼저 컴파일하고, main 컴파일에서 처리기가 해당 출력 디렉터리의 Spec을 실행
+- `Konfig.ValueObject`의 템플릿 스키마로 Java record 생성, 선언 타입은 빌드 시 호환성 검사
+- `META-INF/services/javax.annotation.processing.Processor` 등록
+- Spec의 선행 컴파일 산출물을 처리하므로 처리기는 annotation round가 비어 있어도 호출되도록 `"*"` 타입을 지원
+
+### 3.3 런타임 Spec 탐색
+
+- 결정: APT 카탈로그와 패키지 스캔을 모두 두지 않는다. 런타임은 생성 접근자 또는 `register`로 전달된 클래스 참조로만 Spec을 안다(2.4)
+
+---
+
+## 4. 추후 결정이 필요한 미결 사항 (Open Questions)
+
+### 4.1 템플릿 문법 세부 규칙
+
+1. 타입 키워드 이스케이프 규칙 (`"DateTime"` 이 실제 기본값으로 쓰여야 하는 경우)
+2. `required` / Validation 제약 표기 방법 (키 suffix `?`/`!`, 별도 메타 블록 등)
+3. 빈 배열(`[]`) 원소 타입 처리
+4. XML 단수/복수 태그 변환 규칙
+
+### 4.2 APT 실행 시 Spec 클래스 로딩 방법
+
+- **결정 및 구현 완료**: Gradle은 `src/konfig/java`와 main source tree의 Spec을 먼저 컴파일한다. Maven은 기본 `src/konfig/java` 경로를 사용하며 source/resource 디렉터리를 설정으로 바꿀 수 있다
+- Gradle 플러그인이 konfig 출력을 main 컴파일의 입력·classpath로 설정하고, Spec 출력 디렉터리와 런타임 classpath를 annotation processor 옵션으로 전달한다
+- Spec 출력은 애플리케이션 classpath와 라이브러리 JAR에 포함되어 생성 접근자가 참조한다
+- Spec에서 사용자 타입을 선언하는 경우 해당 타입을 sourcepath 또는 컴파일 classpath에서 사용할 수 있어야 한다
+
+### 4.3 호환성 검사 Strict 모드
+
+- 현재: 단방향 (템플릿 → 클래스)
+- 양방향 1:1 검사 옵션이 필요한지 확인 필요
+
+### 4.4 :plugins:gradle 모듈 (Phase 3)
+
+- **구현 완료 범위**: `io.github.emuggie.konfig` 플러그인이 `konfig` source set 및 main Spec 선행 컴파일과 코드 생성 순서를 설정
+- 미구현: 별도 `checkKonfig` 태스크와 `generateKonfig` 태스크 분리 여부 및 역할 분담
+
+### 4.5 런타임 레지스트리 후속 결정
+
+1. **결정**: 로드 결과는 캐싱하지 않는다. 레지스트리는 설정 정의(ValueObject)만 재사용하고, `build()`는 호출마다 소스에서 다시 읽는다. 로드한 인스턴스의 캐싱은 사용자가 결정한다
+2. 검증 시점: 접근자 방식은 Spec을 처음 쓸 때 검증한다. 기동 시 전체 검증을 강제할 수단(예: 생성 클래스에 전체 Spec 목록 제공)이 필요한지 결정 필요
+3. 예외 모델: 접근자와 `build()`가 `IOException`, `ReflectiveOperationException` 검사 예외를 던진다. 전용 비검사 예외로 감쌀지 결정 필요
+4. 생성 타입의 런타임 호환성 검사: 생성 record 필드명 변환 규칙과 검사 규칙이 달라 검사하지 않는다(2.2). 외부에서 같은 이름의 클래스를 넣은 경우까지 막을지 결정 필요
+5. 레지스트리 초기화 API(`clear` 등) 공개 여부: 현재 테스트용 package-private 메서드만 있다
+
+### 4.6 배포 좌표 정합성
+
+- 잠정 결정: 배포 좌표는 `io.github.emuggie:konfig-runtime`, `io.github.emuggie:konfig-maven-plugin`이다. Gradle·Maven 플러그인이 모두 이 runtime 좌표를 processor로 추가하므로 `maven-publish` publication에 이 좌표를 지정했다
+- Gradle 프로젝트 자체의 group(`io.github.emuggie.konfig`)과 모듈 이름(`runtime`)은 publication 좌표와 다르다. 맞출지, 원격 저장소(Maven Central 등)와 Gradle Plugin Portal 배포 설정을 언제 추가할지 결정 필요
+
+### 4.7 Maven 플러그인
+
+- 결정: Maven에는 source set이 없으므로 `<extensions>true</extensions>` 플러그인으로 Gradle 플러그인과 같은 계약을 맞춘다
+  - `KonfigLifecycleParticipant`(afterProjectsRead): `prepare` 실행을 추가하고, `default-compile` execution에만 `-Akonfig.specs.output`, `-Akonfig.specs.classpath`(project property 참조), `annotationProcessorPaths`의 `konfig-runtime`, `proc=full`을 추가한다. test 컴파일에는 넣지 않아 record가 중복 생성되지 않는다
+  - `konfig:prepare`(process-resources): Spec을 in-process javac로 `target/konfig-classes`에 컴파일하고 템플릿을 복사한 뒤 `target/classes`에도 복사한다. Maven compiler에는 compile classpath에 디렉터리를 추가하는 설정이 없어서, 출력 디렉터리에 복사해 classpath와 JAR 포함을 해결한다. processor는 `target/konfig-classes`만 순회하므로 다른 main 클래스를 Spec으로 오인하지 않는다
+  - 증분: Spec 소스, 템플릿, classpath, 컴파일 설정의 해시가 같으면 Spec 컴파일을 건너뛴다. 다르면 `target/maven-status/maven-compiler-plugin/compile`을 지워 main 컴파일을 다시 하게 한다. 이전에 복사한 파일 목록을 기록해 삭제된 Spec의 출력을 정리한다
+  - runtime의 jackson, snakeyaml 등은 pom에서 runtime scope라 compile classpath에서 processor를 찾으면 로드되지 않는다. 그래서 `annotationProcessorPaths`로 runtime 의존성까지 해결한다. 이 때문에 classpath 기반 processor 탐색이 꺼지므로 다른 processor는 사용자가 명시해야 한다
+- plugin.xml과 Sisu 인덱스는 maven-plugin-plugin 없이 직접 작성한다. mojo가 하나뿐이라 도구 의존성을 늘리지 않았다
+- 검증: 실제 Maven 3.9.9로 샘플 프로젝트를 빌드·실행해 확인했다(생성 record, 접근자, main의 사용자 타입 참조, 템플릿만 변경 시 재생성, 무변경 시 생략, test 컴파일 무영향). 저장소의 자동 테스트는 participant 설정 변경만 다룬다
+- 미결: Maven 통합 테스트를 저장소에 둘지(maven-invoker-plugin 대체 수단 필요), maven-plugin-plugin으로 descriptor를 생성할지, 멀티 모듈 reactor에서 라이브러리 모듈 Spec을 참조하는 구성의 검증

@@ -1,0 +1,10 @@
+{
+  "serviceName": "from-json",
+  "server_name": "exact",
+  "alreadyCamelCase": "preserved",
+  "servers": [
+    {"name": "first", "port": 8080},
+    {"name": "second", "port": 9090}
+  ],
+  "ports": [80, 443]
+}

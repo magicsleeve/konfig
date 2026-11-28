@@ -1,0 +1,3 @@
+server:
+  host: from-yaml
+  port: 8080

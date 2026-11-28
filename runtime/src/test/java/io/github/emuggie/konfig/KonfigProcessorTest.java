@@ -1,0 +1,203 @@
+package io.github.emuggie.konfig;
+
+import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.charset.StandardCharsets;
+import java.util.List;
+import javax.tools.ToolProvider;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+class KonfigProcessorTest {
+
+    @TempDir
+    Path tempDir;
+
+    @Test
+    void compilesSpecsFirstAndGeneratesRecordsDuringProcessing() throws Exception {
+        Path templates = tempDir.resolve("templates");
+        Files.createDirectories(templates);
+        Path template = templates.resolve("app.yaml");
+        Files.writeString(template, """
+                serviceName: demo
+                server:
+                  host: localhost
+                """);
+        Path extraTemplate = templates.resolve("extra.yaml");
+        Files.writeString(extraTemplate, """
+                server:
+                  host: localhost
+                servers:
+                  - name: primary
+                """);
+        Path envTemplate = templates.resolve("application.env");
+        Files.writeString(envTemplate, """
+                SERVER_PORT=8080
+                FEATURE_ENABLED=true
+                """);
+        Path specSource = tempDir.resolve("spec-src/fixture/Spec.java");
+        Files.createDirectories(specSource.getParent());
+        Files.writeString(specSource, """
+                package fixture;
+                import io.github.emuggie.konfig.Konfig;
+                @Konfig.Configuration
+                public class Spec {
+                    public Konfig.ValueObject<?> appConfig() {
+                        Konfig.ValueObject.Builder<?> builder = Konfig.ValueObject.builder();
+                        builder.template("application.env").template("app.yaml").template("extra.yaml");
+                        return builder.build();
+                    }
+                }
+                """);
+
+        Path specOutput = tempDir.resolve("spec-classes");
+        Files.createDirectories(specOutput);
+        String classpath = System.getProperty("java.class.path");
+        int specResult = compile(List.of(
+                "-proc:none",
+                "-classpath",
+                classpath,
+                "-d",
+                specOutput.toString(),
+                specSource.toString()));
+        assertEquals(0, specResult);
+
+        Path appSource = tempDir.resolve("app-src/fixture/Application.java");
+        Files.createDirectories(appSource.getParent());
+        Files.writeString(appSource, """
+                package fixture;
+                class Application {
+                    AppConfig config() throws Exception {
+                        return fixture.konfig.Spec.appConfig().build();
+                    }
+                }
+                """);
+        Path appOutput = tempDir.resolve("app-classes");
+        Files.createDirectories(appOutput);
+        Path generatedOutput = tempDir.resolve("generated");
+        Files.createDirectories(generatedOutput);
+        int appResult = compile(List.of(
+                "-processor",
+                KonfigProcessor.class.getName(),
+                "-processorpath",
+                classpath,
+                "-classpath",
+                specOutput + File.pathSeparator + classpath,
+                "-Akonfig.specs.output=" + specOutput,
+                "-Akonfig.specs.classpath=" + specOutput + File.pathSeparator + templates
+                        + File.pathSeparator + classpath,
+                "-s",
+                generatedOutput.toString(),
+                "-d",
+                appOutput.toString(),
+                appSource.toString()));
+
+        assertEquals(0, appResult);
+        Path generatedSource = generatedOutput.resolve("fixture/AppConfig.java");
+        assertTrue(Files.exists(generatedSource));
+        String generated = Files.readString(generatedSource);
+        assertTrue(generated.contains("java.lang.String serviceName"));
+        assertTrue(generated.contains("java.util.List<ServersItem> servers"));
+        assertTrue(generated.contains("java.lang.Integer port"));
+        assertTrue(generated.contains("java.lang.Boolean enabled"));
+        assertTrue(generated.contains("public record Server("));
+        assertTrue(Files.exists(appOutput.resolve("fixture/Application.class")));
+        String accessor = Files.readString(generatedOutput.resolve("fixture/konfig/Spec.java"));
+        assertTrue(accessor.contains("Konfig.ValueObject<fixture.AppConfig> appConfig()"));
+        assertTrue(accessor.contains("Konfig.valueObject(fixture.Spec.class, \"appConfig\", fixture.AppConfig.class)"));
+    }
+
+    @Test
+    void rejectsSpecsWithoutTemplatesDuringProcessing() throws Exception {
+        CompilationResult result = processSpec("""
+                package fixture;
+                import io.github.emuggie.konfig.Konfig;
+                @Konfig.Configuration
+                public class Spec {
+                    public Konfig.ValueObject<?> appConfig() {
+                        return Konfig.ValueObject.builder().build();
+                    }
+                }
+                """);
+
+        assertNotEquals(0, result.exitCode());
+        assertTrue(result.output().contains("must declare at least one template"));
+    }
+
+    @Test
+    void rejectsExplicitSpecsWithoutTemplatesDuringProcessing() throws Exception {
+        CompilationResult result = processSpec("""
+                package fixture;
+                import io.github.emuggie.konfig.Konfig;
+                @Konfig.Configuration
+                public class Spec {
+                    public Konfig.ValueObject<Config> appConfig() {
+                        return Konfig.ValueObject.builder(Config.class).build();
+                    }
+                    public record Config(String value) {}
+                }
+                """);
+
+        assertNotEquals(0, result.exitCode());
+        assertTrue(result.output().contains("must declare at least one template"));
+    }
+
+    private CompilationResult processSpec(String specSourceText) throws Exception {
+        Path specSource = tempDir.resolve("spec-src/fixture/Spec.java");
+        Files.createDirectories(specSource.getParent());
+        Files.writeString(specSource, specSourceText);
+
+        Path specOutput = tempDir.resolve("spec-classes");
+        Files.createDirectories(specOutput);
+        String classpath = System.getProperty("java.class.path");
+        int specResult = compile(List.of(
+                "-proc:none",
+                "-classpath",
+                classpath,
+                "-d",
+                specOutput.toString(),
+                specSource.toString()));
+        assertEquals(0, specResult);
+
+        Path appSource = tempDir.resolve("app-src/fixture/Application.java");
+        Files.createDirectories(appSource.getParent());
+        Files.writeString(appSource, """
+                package fixture;
+                class Application {
+                }
+                """);
+        Path appOutput = tempDir.resolve("app-classes");
+        Files.createDirectories(appOutput);
+        ByteArrayOutputStream compilerOutput = new ByteArrayOutputStream();
+        int appResult = compile(List.of(
+                "-processor",
+                KonfigProcessor.class.getName(),
+                "-processorpath",
+                classpath,
+                "-classpath",
+                classpath,
+                "-Akonfig.specs.output=" + specOutput,
+                "-Akonfig.specs.classpath=" + specOutput + File.pathSeparator + classpath,
+                "-d",
+                appOutput.toString(),
+                appSource.toString()), compilerOutput);
+
+        return new CompilationResult(appResult, compilerOutput.toString(StandardCharsets.UTF_8));
+    }
+
+    private int compile(List<String> arguments) {
+        return compile(arguments, null);
+    }
+
+    private int compile(List<String> arguments, ByteArrayOutputStream output) {
+        var compiler = ToolProvider.getSystemJavaCompiler();
+        return compiler.run(null, null, output, arguments.toArray(String[]::new));
+    }
+
+    private record CompilationResult(int exitCode, String output) {}
+}

@@ -1,0 +1,5 @@
+servers:
+  - name: first
+    port: 8080
+  - name: second
+    port: 9090

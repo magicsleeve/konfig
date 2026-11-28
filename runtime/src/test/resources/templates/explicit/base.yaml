@@ -1,0 +1,11 @@
+service-name: sample
+created-at: DateTime
+release-date: Date
+daily-time: Time
+timestamp: Instant
+server:
+  host: localhost
+  port: 8080
+endpoints:
+  - name: primary
+    weight: 10
