@@ -114,9 +114,10 @@ public class AppSpec {
 ```yaml
 # src/konfig/resources/application.yaml
 service-name: String
+description: String?
 server:
-  host: String
-  port: int
+  host: String(0.0.0.0)
+  port: int(8080)
   tags:
     - String
   limits: Map<String, Integer>
@@ -203,7 +204,18 @@ public final class AppSpec {
 - 컬렉션은 원소 타입 하나를 적습니다: `["Integer"]`, `[{ "name": "String" }]`
 - Map은 값이 스칼라면 `"Map<String, Double>"`, 값이 객체면 `$key` 아래에 값 구조를 적습니다. XML의 객체 값 Map 표기는 아직 없습니다.
 - 사용자 타입의 필드 타입은 템플릿 타입과 정확히 같아야 합니다(`int`와 `Integer`는 다릅니다). 컬렉션 원소와 Map 값은 기본형과 래퍼를 같은 것으로 봅니다. enum 필드는 `String`으로 선언합니다.
-- 템플릿은 기본값을 주지 않습니다. 기본값은 별도 파일을 `resource(...)` 등으로 먼저 추가합니다. 이 파일도 일반 source라 템플릿 검증을 받습니다. 값이 없는 필드는 `null`(기본형은 기본값)입니다.
+- 필수·선택·기본값은 타입 뒤에 표기합니다.
+
+  | 표기 | 의미 |
+  | --- | --- |
+  | `int` | 필수(기본). 모든 source를 적용한 뒤 값이 없으면 `build()`에서 오류 |
+  | `int(8080)` | 기본값. 템플릿 기본값이 가장 먼저 적용되고 source가 덮어씁니다 |
+  | `Integer?` | 선택. 값이 없으면 `null` |
+  | `String()` | 기본값이 빈 문자열 |
+
+- 기본값은 첫 `(`부터 마지막 `)`까지이며 선언 타입으로 해석할 수 있어야 합니다(날짜·시간은 ISO 형식). `int?`(기본형은 null 불가), `String(x)?`(기본값과 선택 동시 지정), Map·리스트·객체의 기본값은 템플릿 오류입니다. 리스트·객체 기본값은 별도 파일을 `resource(...)`로 먼저 추가합니다.
+- 리스트 원소 `["String?"]`는 원소의 null 허용입니다. 리스트·객체 자체는 필수이며, 객체 원소 안의 필수 필드도 검사합니다.
+- 필수 검사는 값이 있어야 하므로 런타임 `build()`에서 하고, 빠진 키를 모두 모아 `IllegalStateException`으로 알립니다. 범위 같은 세부 검증은 Jakarta Bean Validation 어노테이션으로 합니다.
 
 ### 키 점유 규칙
 

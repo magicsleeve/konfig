@@ -1,6 +1,7 @@
 server:
-  host: String
-  port: int
-  max-connections: int
+  host: String(0.0.0.0)
+  port: int(8080)
+  max-connections: int(200)
+  region: String?
 maintenance:
-  date: String
+  date: String(2026/12/24)

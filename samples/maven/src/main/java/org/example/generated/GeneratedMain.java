@@ -8,13 +8,13 @@ public class GeneratedMain {
 
     public static void main(String[] args) throws Exception {
         Batch batch = BatchSpec.batch()
-                .resource("defaults/generated/batch.yaml")
                 .resource("defaults/generated/batch.json")
                 .file("config/generated/production.yaml")
                 .env()
                 .build();
 
         System.out.println("job name    : " + batch.yaml().job().name());
+        System.out.println("owner       : " + batch.yaml().job().owner());
         System.out.println("parallelism : " + batch.yaml().job().parallelism());
         System.out.println("retry       : " + batch.yaml().job().retry());
         System.out.println("storage     : " + batch.json().storage());
@@ -23,7 +23,6 @@ public class GeneratedMain {
         System.out.println("api token   : " + batch.env().batchApiToken());
 
         Map<String, Object> map = BatchSpec.batchMap()
-                .resource("defaults/generated/batch.yaml")
                 .resource("defaults/generated/batch.json")
                 .file("config/generated/production.yaml")
                 .env()

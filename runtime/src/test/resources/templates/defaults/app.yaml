@@ -1,6 +1,6 @@
 name: String
-port: int
-createdAt: LocalDateTime
-description: String
+port: int(8080)
+createdAt: LocalDateTime?
+description: String?
 tags:
   - String

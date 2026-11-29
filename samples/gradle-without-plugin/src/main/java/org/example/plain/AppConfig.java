@@ -9,7 +9,7 @@ public record AppConfig(
         @Konfig.Json(deserializer = DatabaseUrlDeserializer.class) Database database,
         @Konfig.Yaml(name = "maintenance.date", deserializer = SlashDateDeserializer.class) LocalDate maintenanceDate) {
 
-    public record Server(String host, int port, int maxConnections) {
+    public record Server(String host, int port, int maxConnections, String region) {
     }
 
     public record Worker(int parallelism, int queueCapacity) {

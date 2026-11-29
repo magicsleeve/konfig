@@ -1,5 +1,5 @@
 {
-  "storage": { "bucket": "String", "region": "String" },
+  "storage": { "bucket": "String(ingest-dev)", "region": "String(ap-northeast-2)" },
   "partitions": ["String"],
   "quotas": "Map<String, Integer>"
 }

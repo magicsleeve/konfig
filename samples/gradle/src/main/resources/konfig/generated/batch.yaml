@@ -1,7 +1,8 @@
 job:
-  name: String
-  schedule: String
-  parallelism: int
+  name: String(nightly-ingest)
+  schedule: String(0 2 * * *)
+  owner: String?
+  parallelism: int(2)
   retry:
-    max-attempts: int
-    backoff-millis: long
+    max-attempts: int(3)
+    backoff-millis: long(500)

@@ -1,7 +1,0 @@
-job:
-  name: nightly-ingest
-  schedule: "0 2 * * *"
-  parallelism: 2
-  retry:
-    max-attempts: 3
-    backoff-millis: 500

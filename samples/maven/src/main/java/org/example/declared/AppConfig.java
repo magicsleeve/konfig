@@ -12,7 +12,7 @@ public record AppConfig(
         @Konfig.Properties(name = "limits.requests-per-second") int requestsPerSecond,
         @Konfig.Yaml(name = "maintenance.date", deserializer = SlashDateDeserializer.class) LocalDate maintenanceDate) {
 
-    public record Server(String host, int port, int maxConnections) {
+    public record Server(String host, int port, int maxConnections, String region) {
     }
 
     public record Worker(int parallelism, int queueCapacity) {

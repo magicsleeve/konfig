@@ -1,3 +1,0 @@
-[worker]
-parallelism = 4
-queue-capacity = 1000

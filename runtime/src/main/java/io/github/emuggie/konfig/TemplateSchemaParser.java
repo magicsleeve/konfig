@@ -26,7 +26,8 @@ final class TemplateSchemaParser {
     static final String ENV = "ENV";
     static final List<String> FORMATS = List.of("YAML", "JSON", "TOML", "XML", "PROPERTIES");
 
-    private static final Pattern MAP_TYPE = Pattern.compile("Map\\s*<\\s*String\\s*,\\s*(.+)>");
+    private static final Pattern MAP_TYPE = Pattern.compile("Map\\s*<\\s*String\\s*,\\s*(.+)>\\s*(\\?)?");
+    private static final Pattern SCALAR_TYPE = Pattern.compile("(\\w+)\\s*(?:\\((.*)\\))?\\s*(\\?)?", Pattern.DOTALL);
 
     private TemplateSchemaParser() {
     }
@@ -176,17 +177,27 @@ final class TemplateSchemaParser {
     private static TemplateNode type(String text, String keyPath, String templatePath) {
         Matcher map = MAP_TYPE.matcher(text);
         if (map.matches()) {
-            return new TemplateMap(type(map.group(1).trim(), join(keyPath, TemplateMap.KEY), templatePath));
+            return new TemplateMap(type(map.group(1).trim(), join(keyPath, TemplateMap.KEY), templatePath),
+                    map.group(2) != null);
+        }
+        if (text.startsWith("Map")) {
+            throw invalid(keyPath, templatePath, "a Map type cannot declare a default value; use Map<String, T> or "
+                    + "Map<String, T>?");
         }
         return scalar(text, keyPath, templatePath);
     }
 
     private static TemplateScalar scalar(String text, String keyPath, String templatePath) {
-        if (!TemplateScalar.isTypeName(text)) {
+        Matcher matcher = SCALAR_TYPE.matcher(text);
+        if (!matcher.matches() || !TemplateScalar.isTypeName(matcher.group(1))) {
             throw invalid(keyPath, templatePath, "expected a type name but found '" + text + "'; use one of "
-                    + TemplateScalar.names() + " or Map<String, T>");
+                    + TemplateScalar.names() + " with an optional (default) or ?, or Map<String, T>");
         }
-        return new TemplateScalar(text);
+        try {
+            return new TemplateScalar(matcher.group(1), matcher.group(3) != null, matcher.group(2));
+        } catch (IllegalArgumentException exception) {
+            throw invalid(keyPath, templatePath, exception.getMessage());
+        }
     }
 
     private static IllegalArgumentException invalid(String keyPath, String templatePath, String reason) {

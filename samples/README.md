@@ -10,8 +10,8 @@
 
 ## 공통 규칙
 
-- `src/main/resources/konfig/`: 템플릿. 값이 아니라 Java 타입 이름만 적습니다(`int`, `String`, `Map<String, Integer>` 등).
-- `src/main/resources/defaults/`: 기본값. 호출하는 쪽이 `build()`로 만든 로더에 `resource(...)`로 가장 먼저 추가하는 일반 source입니다.
+- `src/main/resources/konfig/`: 템플릿. Java 타입 이름과 필수·선택·기본값을 적습니다. `int`는 필수, `int(8080)`은 기본값 8080, `String?`은 선택입니다.
+- `src/main/resources/defaults/`: 템플릿 기본값으로 적을 수 없는 리스트·Map 기본값. 호출하는 쪽이 로더에 `resource(...)`로 가장 먼저 추가합니다.
 - Spec(builder)은 템플릿과 locator 같은 계약만 정의하고 값 source는 넣지 않습니다. 값은 기본값 → 운영 파일 → 환경 변수 순으로 호출하는 쪽에서 추가합니다.
 - `config/`: 운영 환경 값. 실행 시 `file(...)`로 읽어 기본값을 덮어씁니다.
 - 환경 변수는 `.env` 템플릿에 선언한 이름만 읽습니다. 실행 작업이 예시 값을 넣어 줍니다.
@@ -23,10 +23,10 @@
 
 | 설정 | 포맷 | 템플릿 키 | 보여 주는 기능 |
 | --- | --- | --- | --- |
-| 서버 host·port·최대 연결 수 | YAML | `server.host`, `server.port`, `server.max-connections` | `KebabCaseLocator`로 `maxConnections` → `max-connections` |
+| 서버 host·port·최대 연결 수·리전 | YAML | `server.host`, `server.port`, `server.max-connections`, `server.region` | `KebabCaseLocator`로 `maxConnections` → `max-connections`, 템플릿 기본값(`int(8080)`), 선택 값(`String?`) |
 | 워커 병렬도·큐 크기 | TOML | `worker.parallelism`, `worker.queue-capacity` | 포맷별 locator 설정 |
 | 데이터베이스 호스트·포트·이름 | JSON | `database` (접속 URL 문자열) | 사용자 deserializer(`DatabaseUrlDeserializer`)로 문자열을 객체로 변환 |
-| 데이터베이스 비밀번호 | `.env` | `DB_PASSWORD` | mixin: deserializer가 만든 `Database`에 하위 어노테이션(`@Konfig.SystemEnv`) 값을 덧씌움 |
+| 데이터베이스 비밀번호 | `.env` | `DB_PASSWORD` | mixin: deserializer가 만든 `Database`에 하위 어노테이션(`@Konfig.SystemEnv`) 값을 덧씌움. 기본값 없는 필수 값 |
 | 기능 플래그 목록 | XML | `features.feature[]` | 객체 리스트 |
 | 초당 요청 제한 | Properties | `limits.requests-per-second` | 키 이름 직접 지정(`@Konfig.Properties(name = ...)`) |
 | 정기 점검일 | YAML | `maintenance.date` (`2026/12/24`) | 날짜 deserializer 직접 구현(`SlashDateDeserializer`) |
@@ -38,7 +38,7 @@
 출력 예:
 
 ```
-server      : Server[host=0.0.0.0, port=9090, maxConnections=500]
+server      : Server[host=0.0.0.0, port=9090, maxConnections=500, region=null]
 worker      : Worker[parallelism=16, queueCapacity=1000]
 database    : Database[host=db.internal, port=5432, name=orders, password=from-environment]
 features    : [Feature[name=search, enabled=true], Feature[name=recommendation, enabled=false]]
@@ -56,7 +56,7 @@ maintenance : 2026-12-24
 
 | 설정 | 포맷 | 템플릿 키 |
 | --- | --- | --- |
-| 배치 작업 이름·일정·병렬도·재시도 | YAML | `job.name`, `job.schedule`, `job.parallelism`, `job.retry.max-attempts`, `job.retry.backoff-millis` |
+| 배치 작업 이름·일정·담당자·병렬도·재시도 | YAML | `job.name`, `job.schedule`, `job.owner`(선택), `job.parallelism`, `job.retry.max-attempts`, `job.retry.backoff-millis` |
 | 저장소 버킷·리전, 파티션 목록, 파티션별 할당량 | JSON | `storage.*`, `partitions` (`["String"]`), `quotas` (`Map<String, Integer>`) |
 | API 토큰 | `.env` | `BATCH_API_TOKEN` |
 
@@ -69,6 +69,7 @@ maintenance : 2026-12-24
 플러그인 없이 runtime 의존성만 추가합니다. `@Konfig.Configuration`이나 생성 접근자 없이 `Konfig.builder(AppConfig.class)`로 바로 읽고, 템플릿 검증은 로드할 때 합니다. 템플릿에서 타입을 생성하거나 빌드 시점에 검증하려면 플러그인이 필요합니다.
 
 - 케이스 1과 같은 서버·워커·데이터베이스(mixin)·점검일 설정을 builder 코드로 직접 구성합니다.
+- 환경 변수 source 없이 읽어 필수 값(`DB_PASSWORD`) 누락 오류를 보여 줍니다.
 - 템플릿과 맞지 않는 `MissingKeyConfig`를 일부러 읽어 런타임 검증 오류를 보여 줍니다(템플릿에 없는 필드, 필드에 묶이지 않은 템플릿 키).
 
 ```bash

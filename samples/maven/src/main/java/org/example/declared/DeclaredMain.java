@@ -4,11 +4,7 @@ public class DeclaredMain {
 
     public static void main(String[] args) throws Exception {
         AppConfig config = org.example.declared.konfig.AppSpec.app()
-                .resource("defaults/declared/app.yaml")
-                .resource("defaults/declared/app.toml")
-                .resource("defaults/declared/app.json")
                 .resource("defaults/declared/app.xml")
-                .resource("defaults/declared/app.properties")
                 .file("config/declared/production.yaml")
                 .file("config/declared/production.toml")
                 .file("config/declared/production.json")

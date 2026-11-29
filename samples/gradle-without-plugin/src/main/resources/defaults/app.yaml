@@ -1,6 +1,0 @@
-server:
-  host: 0.0.0.0
-  port: 8080
-  max-connections: 200
-maintenance:
-  date: 2026/12/24

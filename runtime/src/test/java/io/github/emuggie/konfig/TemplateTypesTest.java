@@ -29,15 +29,64 @@ class TemplateTypesTest {
     }
 
     @Test
-    void leavesValuesWithoutSourcesEmpty() throws Exception {
-        KonfigLoader.Builder<AppConfig> builder = Konfig.builder(AppConfig.class);
-        builder.templates("templates/defaults/app.yaml", "templates/defaults/app.env");
+    void appliesTemplateDefaultsBeforeSources() throws Exception {
+        KonfigLoader<AppConfig> loader = Konfig.builder(AppConfig.class)
+                .templates("templates/defaults/app.yaml", "templates/defaults/app.env")
+                .build();
 
-        AppConfig config = builder.build().build();
+        AppConfig defaults = loader.yaml("name: svc\ntags: [a]\n").build();
+        AppConfig overridden = loader.yaml("name: svc\nport: 9090\ntags: [a]\n").build();
 
-        assertNull(config.name());
-        assertEquals(0, config.port());
-        assertNull(config.tags());
+        assertEquals(8080, defaults.port());
+        assertEquals("template-key", defaults.apiKey());
+        assertNull(defaults.description());
+        assertEquals(9090, overridden.port());
+    }
+
+    @Test
+    void rejectsMissingRequiredValuesAfterAllSources() {
+        KonfigLoader<AppConfig> loader = Konfig.builder(AppConfig.class)
+                .templates("templates/defaults/app.yaml", "templates/defaults/app.env")
+                .build();
+
+        IllegalStateException exception = assertThrows(IllegalStateException.class, loader::build);
+
+        assertTrue(exception.getMessage().contains("YAML 'name'"), exception.getMessage());
+        assertTrue(exception.getMessage().contains("YAML 'tags'"), exception.getMessage());
+        assertTrue(!exception.getMessage().contains("'port'"), exception.getMessage());
+        assertTrue(!exception.getMessage().contains("'description'"), exception.getMessage());
+    }
+
+    @Test
+    void rejectsMissingRequiredFieldsInsideCollectionElements() {
+        KonfigLoader<ItemsConfig> loader = Konfig.builder(ItemsConfig.class)
+                .template("templates/defaults/items.yaml")
+                .build()
+                .yaml("items:\n  - name: first\n  - label: second\n");
+
+        IllegalStateException exception = assertThrows(IllegalStateException.class, loader::build);
+
+        assertTrue(exception.getMessage().contains("YAML 'items'[1].name"), exception.getMessage());
+    }
+
+    @Test
+    void rejectsNullablePrimitives() {
+        assertTemplateError("templates/defaults/nullable-primitive.yaml", "Primitive type 'int' cannot be nullable");
+    }
+
+    @Test
+    void rejectsDefaultsCombinedWithNullable() {
+        assertTemplateError("templates/defaults/default-nullable.yaml", "cannot declare both a default value and '?'");
+    }
+
+    @Test
+    void rejectsDefaultsThatDoNotMatchTheType() {
+        assertTemplateError("templates/defaults/bad-default.yaml", "Default value 'abc' is not a valid int");
+    }
+
+    @Test
+    void rejectsDefaultsOnMaps() {
+        assertTemplateError("templates/defaults/map-default.yaml", "a Map type cannot declare a default value");
     }
 
     @Test
@@ -94,6 +143,12 @@ class TemplateTypesTest {
             String description,
             List<String> tags,
             @Konfig.SystemEnv(name = "API_KEY") String apiKey) {
+    }
+
+    record ItemsConfig(List<Item> items) {
+    }
+
+    record Item(String name, String label) {
     }
 
     record ExtraConfig(

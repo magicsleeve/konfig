@@ -15,9 +15,18 @@ import io.github.emuggie.konfig.locator.PropertiesLocator;
 import io.github.emuggie.konfig.locator.TomlLocator;
 import io.github.emuggie.konfig.locator.XmlLocator;
 import io.github.emuggie.konfig.locator.YamlLocator;
+import com.fasterxml.jackson.databind.node.JsonNodeFactory;
+import io.github.emuggie.konfig.schema.TemplateCollection;
 import io.github.emuggie.konfig.schema.TemplateDocument;
+import io.github.emuggie.konfig.schema.TemplateMap;
+import io.github.emuggie.konfig.schema.TemplateNode;
+import io.github.emuggie.konfig.schema.TemplateObject;
+import io.github.emuggie.konfig.schema.TemplateScalar;
 import io.github.emuggie.konfig.schema.TemplateSchema;
 import java.lang.reflect.Array;
+import java.math.BigDecimal;
+import java.math.BigInteger;
+import javax.xml.parsers.DocumentBuilderFactory;
 import java.lang.reflect.Field;
 import java.lang.reflect.Modifier;
 import java.lang.reflect.ParameterizedType;
@@ -248,6 +257,165 @@ final class KonfigEngine {
             return ((XmlLocator) locator).locate(propertyPath, (Element) root);
         }
         return locateTree(format, locator, propertyPath, (JsonNode) root);
+    }
+
+    record Declaration(String format, String key, TemplateNode node) {
+    }
+
+    Declaration declaration(Binding binding, TemplateSchema schema) {
+        String format;
+        if (binding.explicit()) {
+            format = binding.key().format();
+            String key = binding.key(format);
+            if (key == null || !declares(schema, format, key)) {
+                return null;
+            }
+        } else {
+            List<String> formats = new ArrayList<>();
+            binding.keys().forEach((candidate, key) -> {
+                if (declares(schema, candidate, key)) {
+                    formats.add(candidate);
+                }
+            });
+            if (formats.size() != 1) {
+                return null;
+            }
+            format = formats.getFirst();
+        }
+        String key = binding.key(format);
+        TemplateNode node = ENV.equals(format)
+                ? schema.environmentVariables().get(key)
+                : TemplatePath.resolve(schema.formatRoots().get(format), key).node();
+        return new Declaration(format, key, node);
+    }
+
+    void applyTemplateDefaults(Class<?> clazz, TemplateSchema schema, Map<List<Field>, Object> values) {
+        if (schema.isEmpty()) {
+            return;
+        }
+        for (Binding binding : bindings(clazz, schema)) {
+            Declaration declaration = declaration(binding, schema);
+            if (declaration != null && declaration.node() instanceof TemplateScalar scalar
+                    && scalar.defaultValue() != null) {
+                put(values, binding, fieldValue(binding, declaration.format(), declaration.key(),
+                        defaultNode(declaration.format(), scalar)));
+            }
+        }
+    }
+
+    private static Object defaultNode(String format, TemplateScalar scalar) {
+        Object parsed = scalar.parsedDefault();
+        return switch (format) {
+            case "JSON", "YAML", "TOML" -> switch (parsed) {
+                case Integer value -> JsonNodeFactory.instance.numberNode(value);
+                case Long value -> JsonNodeFactory.instance.numberNode(value);
+                case Double value -> JsonNodeFactory.instance.numberNode(value);
+                case BigInteger value -> JsonNodeFactory.instance.numberNode(value);
+                case BigDecimal value -> JsonNodeFactory.instance.numberNode(value);
+                case Boolean value -> JsonNodeFactory.instance.booleanNode(value);
+                default -> JsonNodeFactory.instance.textNode(scalar.defaultValue());
+            };
+            case "XML" -> xmlValue(scalar.defaultValue());
+            default -> scalar.defaultValue();
+        };
+    }
+
+    private static Element xmlValue(String text) {
+        try {
+            Element element = DocumentBuilderFactory.newInstance().newDocumentBuilder().newDocument()
+                    .createElement("value");
+            element.setTextContent(text);
+            return element;
+        } catch (javax.xml.parsers.ParserConfigurationException exception) {
+            throw new IllegalStateException(exception);
+        }
+    }
+
+    void checkRequired(Class<?> clazz, TemplateSchema schema, Map<List<Field>, Object> values)
+            throws ReflectiveOperationException {
+        if (schema.isEmpty()) {
+            return;
+        }
+        List<String> missing = new ArrayList<>();
+        for (Binding binding : bindings(clazz, schema)) {
+            Declaration declaration = declaration(binding, schema);
+            if (declaration == null) {
+                continue;
+            }
+            Object value = values.get(binding.path());
+            String location = declaration.format() + " '" + declaration.key() + "'";
+            if (value == null) {
+                if (required(declaration.node())) {
+                    Field field = binding.field();
+                    missing.add(location + " (" + field.getDeclaringClass().getName() + "." + field.getName() + ")");
+                }
+            } else if (!binding.custom()) {
+                collectMissing(declaration.format(), declaration.node(), value, location, missing);
+            }
+        }
+        if (!missing.isEmpty()) {
+            throw new IllegalStateException("Required configuration values are missing: " + String.join(", ", missing));
+        }
+    }
+
+    private static boolean required(TemplateNode node) {
+        return switch (node) {
+            case TemplateScalar scalar -> scalar.required();
+            case TemplateMap map -> !map.nullable();
+            default -> true;
+        };
+    }
+
+    private void collectMissing(String format, TemplateNode node, Object value, String location, List<String> missing)
+            throws ReflectiveOperationException {
+        switch (node) {
+            case TemplateCollection collection -> {
+                List<?> items = value.getClass().isArray()
+                        ? java.util.stream.IntStream.range(0, Array.getLength(value)).mapToObj(i -> Array.get(value, i))
+                                .toList()
+                        : (List<?>) value;
+                for (int index = 0; index < items.size(); index++) {
+                    collectMissingItem(format, collection.element(), items.get(index), location + "[" + index + "]",
+                            missing);
+                }
+            }
+            case TemplateMap map -> {
+                for (Map.Entry<?, ?> entry : ((Map<?, ?>) value).entrySet()) {
+                    collectMissingItem(format, map.value(), entry.getValue(), location + "." + entry.getKey(), missing);
+                }
+            }
+            case TemplateObject object -> {
+                Map<String, Field> fields = new LinkedHashMap<>();
+                for (Field field : propertiesOf(value.getClass())) {
+                    FieldKey key = FieldKey.of(field);
+                    fields.put(key != null && key.namedExplicitly() ? key.name() : toTemplateKey(format, field.getName()),
+                            field);
+                }
+                for (Map.Entry<String, TemplateNode> entry : object.fields().entrySet()) {
+                    Field field = fields.get(entry.getKey());
+                    if (field == null) {
+                        continue;
+                    }
+                    field.setAccessible(true);
+                    collectMissingItem(format, entry.getValue(), field.get(value), location + "." + entry.getKey(),
+                            missing);
+                }
+            }
+            case TemplateScalar ignored -> {
+            }
+        }
+    }
+
+    private void collectMissingItem(
+            String format, TemplateNode node, Object value, String location, List<String> missing)
+            throws ReflectiveOperationException {
+        if (value == null) {
+            if (required(node)) {
+                missing.add(location);
+            }
+            return;
+        }
+        collectMissing(format, node, value, location, missing);
     }
 
     String toTemplateKey(String format, String propertyName) {

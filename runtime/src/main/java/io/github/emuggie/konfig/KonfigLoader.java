@@ -320,6 +320,7 @@ public final class KonfigLoader<T> {
                 ? TemplateSchema.EMPTY
                 : loadTemplateSchema(clazz.getClassLoader());
         BuildValues values = new BuildValues();
+        konfig.applyTemplateDefaults(clazz, schema, values);
         for (SourceStep step : sources) {
             if (step.clearsEnvironment()) {
                 values.clearEnvironment();
@@ -329,6 +330,7 @@ public final class KonfigLoader<T> {
             step.source().loadInto(konfig, clazz, values, schema, step.format());
             values.setEnvironmentSource(false);
         }
+        konfig.checkRequired(clazz, schema, values);
         R configuration = konfig.instantiate(clazz, List.of(), values);
         Validator activeValidator = validator == null ? DefaultValidation.VALIDATOR : validator;
         if (activeValidator.getConstraintsForClass(clazz).isBeanConstrained()) {

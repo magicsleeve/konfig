@@ -15,9 +15,6 @@ public class PlainMain {
         KonfigLoader<AppConfig> loader = builder.build();
 
         AppConfig config = loader
-                .resource("defaults/app.yaml")
-                .resource("defaults/app.toml")
-                .resource("defaults/app.json")
                 .file("config/production.yaml")
                 .env()
                 .build();
@@ -26,6 +23,12 @@ public class PlainMain {
         System.out.println("worker      : " + config.worker());
         System.out.println("database    : " + config.database());
         System.out.println("maintenance : " + config.maintenanceDate());
+
+        try {
+            loader.file("config/production.yaml").build();
+        } catch (IllegalStateException exception) {
+            System.out.println("required    : " + exception.getMessage());
+        }
 
         KonfigLoader.Builder<MissingKeyConfig> broken = Konfig.builder(MissingKeyConfig.class)
                 .template("konfig/app.yaml");
