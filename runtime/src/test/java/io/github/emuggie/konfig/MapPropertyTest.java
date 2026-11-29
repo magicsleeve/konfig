@@ -13,7 +13,7 @@ class MapPropertyTest {
 
     @Test
     void acceptsMapEntriesNotListedInTheTemplate() throws Exception {
-        Konfig.ValueObject.Builder<PaymentConfig> builder = Konfig.ValueObject.builder(PaymentConfig.class);
+        KonfigLoader.Builder<PaymentConfig> builder = Konfig.builder(PaymentConfig.class);
         builder.template("templates/map/payment.json");
         builder.json.string("{\"payment\":{\"provider\":\"toss\",\"fees\":{\"card\":2.0,\"crypto\":3.5}}}");
 
@@ -24,7 +24,7 @@ class MapPropertyTest {
 
     @Test
     void validatesMapEntriesAgainstTheTemplateExample() {
-        Konfig.ValueObject.Builder<PaymentConfig> builder = Konfig.ValueObject.builder(PaymentConfig.class);
+        KonfigLoader.Builder<PaymentConfig> builder = Konfig.builder(PaymentConfig.class);
         builder.template("templates/map/payment.json");
         builder.json.string("{\"payment\":{\"fees\":{\"crypto\":\"free\"}}}");
 
@@ -36,7 +36,7 @@ class MapPropertyTest {
 
     @Test
     void bindsMapsOfObjects() throws Exception {
-        Konfig.ValueObject.Builder<RegionConfig> builder = Konfig.ValueObject.builder(RegionConfig.class);
+        KonfigLoader.Builder<RegionConfig> builder = Konfig.builder(RegionConfig.class);
         builder.template("templates/map/regions.yaml");
         builder.yaml.string("""
                 regions:
@@ -59,7 +59,7 @@ class MapPropertyTest {
         Properties properties = new Properties();
         properties.setProperty("limits.daily", "10");
         properties.setProperty("limits.monthly", "300");
-        Konfig.ValueObject.Builder<AnnotatedMapConfig> builder = Konfig.ValueObject.builder(AnnotatedMapConfig.class);
+        KonfigLoader.Builder<AnnotatedMapConfig> builder = Konfig.builder(AnnotatedMapConfig.class);
         builder.templates("templates/map/payment.json", "templates/map/limits.properties");
         builder.json.string("{\"payment\":{\"fees\":{\"bank\":0.5}}}");
         builder.property.property(properties);
@@ -72,7 +72,7 @@ class MapPropertyTest {
 
     @Test
     void rejectsMapsWithoutStringKeys() {
-        Konfig.ValueObject.Builder<IntegerKeyConfig> builder = Konfig.ValueObject.builder(IntegerKeyConfig.class);
+        KonfigLoader.Builder<IntegerKeyConfig> builder = Konfig.builder(IntegerKeyConfig.class);
         builder.template("templates/map/regions.yaml");
 
         KonfigCompatibilityException exception = assertThrows(KonfigCompatibilityException.class,

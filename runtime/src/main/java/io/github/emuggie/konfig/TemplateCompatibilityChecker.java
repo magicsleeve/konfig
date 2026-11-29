@@ -35,7 +35,7 @@ final class TemplateCompatibilityChecker {
         checkStructure(targetClass, new HashSet<>(), mismatches);
         if (mismatches.isEmpty() && !schema.isEmpty()) {
             Coverage coverage = new Coverage();
-            for (KonfigEngine.Binding binding : engine.bindings(targetClass)) {
+            for (KonfigEngine.Binding binding : engine.bindings(targetClass, schema)) {
                 checkBinding(binding, schema, engine, coverage, mismatches);
             }
             checkCoverage(targetClass, schema, coverage, mismatches);
@@ -95,7 +95,7 @@ final class TemplateCompatibilityChecker {
             }
             if (key != null) {
                 if (!key.customDeserializer() && !KonfigEngine.isLeaf(field.getType())) {
-                    mismatches.add("Key annotation on " + fieldName + " must be placed on a value field, not an object");
+                    mismatches.add(KonfigEngine.objectAnnotationMessage(field));
                 }
                 continue;
             }
@@ -144,6 +144,9 @@ final class TemplateCompatibilityChecker {
         List<String> formats = new ArrayList<>();
         List<String> templates = new ArrayList<>();
         for (Map.Entry<String, String> entry : binding.keys().entrySet()) {
+            if (binding.explicit() && !entry.getKey().equals(binding.key().format())) {
+                continue;
+            }
             String format = entry.getKey();
             if (declared(schema, format, entry.getValue())) {
                 formats.add(format);
@@ -153,7 +156,7 @@ final class TemplateCompatibilityChecker {
         }
         if (binding.explicit()) {
             String format = binding.key().format();
-            String key = binding.key(format);
+            String key = binding.describeKey(format);
             if (formats.isEmpty()) {
                 mismatches.add(KonfigEngine.ENV.equals(format)
                         ? "Environment variable '" + key + "' of " + fieldName + " is not declared by a .env template"

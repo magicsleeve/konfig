@@ -5,14 +5,11 @@ import java.io.File;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.LinkedHashSet;
-import java.util.Map;
 import java.util.Set;
 import java.util.regex.Pattern;
 import org.gradle.api.GradleException;
 import org.gradle.api.Plugin;
 import org.gradle.api.Project;
-import org.gradle.api.Task;
-import org.gradle.api.artifacts.Dependency;
 import org.gradle.api.tasks.SourceSet;
 import org.gradle.api.tasks.SourceSetContainer;
 import org.gradle.api.tasks.TaskProvider;
@@ -35,39 +32,23 @@ public final class KonfigGradlePlugin implements Plugin<Project> {
                 project.getExtensions().getByType(SourceSetContainer.class);
         SourceSet main = sourceSets.getByName(SourceSet.MAIN_SOURCE_SET_NAME);
         SourceSet konfig = sourceSets.maybeCreate("konfig");
-        var triggerDirectory = project.getLayout().getBuildDirectory().dir("generated/sources/konfig-trigger/java");
-        TaskProvider<Task> generateTrigger =
-                project.getTasks().register("generateKonfigCompileTrigger", task -> {
-                    task.getOutputs().dir(triggerDirectory);
-                    task.doLast(ignored -> {
-                        Path source = triggerDirectory.get()
-                                .file("io/github/emuggie/konfig/generated/KonfigCompileTrigger.java")
-                                .getAsFile()
-                                .toPath();
-                        try {
-                            Files.createDirectories(source.getParent());
-                            Files.writeString(source, """
-                                    package io.github.emuggie.konfig.generated;
-                                    final class KonfigCompileTrigger {
-                                    }
-                                    """);
-                        } catch (IOException exception) {
-                            throw new GradleException("Failed to generate Konfig compile trigger", exception);
-                        }
-                    });
-                });
-        main.getJava().srcDir(triggerDirectory);
         konfig.getJava().srcDir("src/konfig/java");
-        var mainSpecSources = main.getJava().filter(KonfigGradlePlugin::isConfigurationSpecSource);
+        var generatedDirectory = project.getLayout().getBuildDirectory().dir("generated/sources/konfig/java/main");
+        var mainJavaSourceDirectories = project.files(project.provider(() -> {
+            Set<File> directories = new LinkedHashSet<>(main.getJava().getSrcDirs());
+            directories.remove(generatedDirectory.get().getAsFile());
+            return directories;
+        }));
+        var mainSpecSources = mainJavaSourceDirectories.getAsFileTree()
+                .matching(pattern -> pattern.include("**/*.java"))
+                .filter(KonfigGradlePlugin::isConfigurationSpecSource);
         Set<String> mainJavaClassPaths = mainJavaClassPaths(main);
-        Set<File> mainJavaSourceDirectories = new LinkedHashSet<>(main.getJava().getSrcDirs());
-        mainJavaSourceDirectories.remove(triggerDirectory.get().getAsFile());
 
         project.getTasks()
                 .named(konfig.getCompileTaskName("java"), JavaCompile.class)
                 .configure(task -> {
                     task.setSource(task.getSource().plus(mainSpecSources));
-                    task.getOptions().setSourcepath(project.files(mainJavaSourceDirectories));
+                    task.getOptions().setSourcepath(mainJavaSourceDirectories);
                 });
 
         project.getConfigurations()
@@ -95,32 +76,20 @@ public final class KonfigGradlePlugin implements Plugin<Project> {
                     details.exclude();
                 }
             }));
-            task.exclude("io/github/emuggie/konfig/generated/KonfigCompileTrigger.class");
         });
 
-        Project runtimeProject = project.getRootProject().findProject(":runtime");
-        String pluginVersion = KonfigGradlePlugin.class.getPackage().getImplementationVersion();
-        if (runtimeProject == null && (pluginVersion == null || pluginVersion.isBlank())) {
-            throw new IllegalStateException("The Konfig plugin artifact does not declare its version");
-        }
-        Dependency processorDependency = runtimeProject == null
-                ? project.getDependencies().create("io.github.emuggie:konfig-runtime:" + pluginVersion)
-                : project.getDependencies().project(Map.of("path", runtimeProject.getPath()));
-        project.getDependencies().add(main.getAnnotationProcessorConfigurationName(), processorDependency);
-
-        project.getTasks()
-                .named(main.getCompileTaskName("java"), JavaCompile.class)
-                .configure(task -> {
-                    task.dependsOn(generateTrigger);
-                    task.getInputs().files(konfig.getOutput()).withPropertyName("konfigOutput");
-                    task.getOptions()
-                            .getCompilerArgs()
-                            .add("-Akonfig.specs.output="
-                                    + konfig.getOutput().getClassesDirs().getSingleFile().getAbsolutePath());
-                    task.getOptions()
-                            .getCompilerArgs()
-                            .add("-Akonfig.specs.classpath=" + konfig.getRuntimeClasspath().getAsPath());
+        TaskProvider<GenerateKonfigSources> generate = project.getTasks()
+                .register("generateKonfigSources", GenerateKonfigSources.class, task -> {
+                    task.setGroup("build");
+                    task.setDescription("Generates Konfig configuration types and accessors from the Specs.");
+                    task.getSpecClasses().from(konfig.getOutput().getClassesDirs());
+                    task.getSpecClasspath().from(
+                            konfig.getOutput(),
+                            project.getConfigurations().getByName(konfig.getRuntimeClasspathConfigurationName()),
+                            main.getResources().getSourceDirectories());
+                    task.getOutputDirectory().set(generatedDirectory);
                 });
+        main.getJava().srcDir(generate.flatMap(GenerateKonfigSources::getOutputDirectory));
     }
 
     private static boolean isConfigurationSpecSource(File sourceFile) {

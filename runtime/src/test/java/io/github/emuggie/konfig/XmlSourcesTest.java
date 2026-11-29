@@ -9,7 +9,7 @@ class XmlSourcesTest {
 
     @Test
     void loadsXmlFromString() throws Exception {
-        Konfig.ValueObject.Builder<StringConfig> builder = Konfig.ValueObject.builder(StringConfig.class);
+        KonfigLoader.Builder<StringConfig> builder = Konfig.builder(StringConfig.class);
         builder.xml.string("<config><name>from-string</name></config>");
 
         StringConfig config = builder.build().load();
@@ -19,7 +19,7 @@ class XmlSourcesTest {
 
     @Test
     void loadsNestedValues() throws Exception {
-        Konfig.ValueObject.Builder<ServerConfig> builder = Konfig.ValueObject.builder(ServerConfig.class);
+        KonfigLoader.Builder<ServerConfig> builder = Konfig.builder(ServerConfig.class);
         builder.xml.file(TestResources.path("/config/xml/nested.xml"));
 
         ServerConfig config = builder.build().load();
@@ -29,13 +29,13 @@ class XmlSourcesTest {
 
     @Test
     void loadsRecordCollectionsAndListOfPojo() throws Exception {
-        Konfig.ValueObject.Builder<CollectionConfig> collectionsBuilder =
-                Konfig.ValueObject.builder(CollectionConfig.class);
+        KonfigLoader.Builder<CollectionConfig> collectionsBuilder =
+                Konfig.builder(CollectionConfig.class);
         collectionsBuilder.xml.file(TestResources.path("/config/xml/collections.xml"));
         CollectionConfig collections = collectionsBuilder.build().load();
 
-        Konfig.ValueObject.Builder<ServerListConfig> serversBuilder =
-                Konfig.ValueObject.builder(ServerListConfig.class);
+        KonfigLoader.Builder<ServerListConfig> serversBuilder =
+                Konfig.builder(ServerListConfig.class);
         serversBuilder.xml.file(TestResources.path("/config/xml/server-list.xml"));
         ServerListConfig servers = serversBuilder.build().load();
 

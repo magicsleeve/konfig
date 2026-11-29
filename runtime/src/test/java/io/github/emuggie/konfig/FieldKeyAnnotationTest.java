@@ -17,7 +17,7 @@ class FieldKeyAnnotationTest {
         Properties properties = new Properties();
         properties.setProperty("pool.size", "12");
 
-        Konfig.ValueObject.Builder<AppConfig> builder = Konfig.ValueObject.builder(AppConfig.class);
+        KonfigLoader.Builder<AppConfig> builder = Konfig.builder(AppConfig.class);
         builder.templates("templates/annotation/app.json", "templates/annotation/app.yaml",
                 "templates/annotation/app.env", "templates/annotation/app.properties");
         builder.json.string("""
@@ -47,7 +47,7 @@ class FieldKeyAnnotationTest {
 
     @Test
     void allowsKeysDeclaredByMultipleTemplatesWhenEveryBoundFieldIsAnnotated() throws Exception {
-        Konfig.ValueObject.Builder<PerFormatConfig> builder = Konfig.ValueObject.builder(PerFormatConfig.class);
+        KonfigLoader.Builder<PerFormatConfig> builder = Konfig.builder(PerFormatConfig.class);
         builder.templates("templates/format/server.json", "templates/format/server.yaml");
         builder.json.string("{\"server\":{\"host\":\"json-host\",\"port\":1}}");
         builder.yaml.string("server:\n  host: yaml-host\n  port: 2\n");
@@ -62,7 +62,7 @@ class FieldKeyAnnotationTest {
 
     @Test
     void rejectsUnannotatedKeysDeclaredByMultipleTemplates() {
-        Konfig.ValueObject.Builder<ServerConfig> builder = Konfig.ValueObject.builder(ServerConfig.class);
+        KonfigLoader.Builder<ServerConfig> builder = Konfig.builder(ServerConfig.class);
         builder.templates("templates/format/server.json", "templates/format/server.yaml");
 
         KonfigCompatibilityException exception = assertThrows(KonfigCompatibilityException.class,
@@ -73,7 +73,7 @@ class FieldKeyAnnotationTest {
 
     @Test
     void rejectsAnnotatedKeysMissingFromTheTemplateOfTheirFormat() {
-        Konfig.ValueObject.Builder<WrongFormatConfig> builder = Konfig.ValueObject.builder(WrongFormatConfig.class);
+        KonfigLoader.Builder<WrongFormatConfig> builder = Konfig.builder(WrongFormatConfig.class);
         builder.template("templates/format/server.json");
 
         KonfigCompatibilityException exception = assertThrows(KonfigCompatibilityException.class,
@@ -86,7 +86,7 @@ class FieldKeyAnnotationTest {
 
     @Test
     void rejectsValuesFromAnotherFormatForAnnotatedKeys() {
-        Konfig.ValueObject.Builder<JsonServerConfig> builder = Konfig.ValueObject.builder(JsonServerConfig.class);
+        KonfigLoader.Builder<JsonServerConfig> builder = Konfig.builder(JsonServerConfig.class);
         builder.template("templates/format/server.json");
         builder.yaml.string("server:\n  host: localhost\n  port: 8080\n");
 
@@ -98,8 +98,8 @@ class FieldKeyAnnotationTest {
 
     @Test
     void rejectsMoreThanOneKeyAnnotationOnAField() {
-        Konfig.ValueObject.Builder<DoubleAnnotatedConfig> builder =
-                Konfig.ValueObject.builder(DoubleAnnotatedConfig.class);
+        KonfigLoader.Builder<DoubleAnnotatedConfig> builder =
+                Konfig.builder(DoubleAnnotatedConfig.class);
         builder.template("templates/format/server.json");
 
         KonfigCompatibilityException exception = assertThrows(KonfigCompatibilityException.class,
@@ -110,8 +110,8 @@ class FieldKeyAnnotationTest {
 
     @Test
     void rejectsKeyAnnotationsOnObjectFields() {
-        Konfig.ValueObject.Builder<AnnotatedObjectConfig> builder =
-                Konfig.ValueObject.builder(AnnotatedObjectConfig.class);
+        KonfigLoader.Builder<AnnotatedObjectConfig> builder =
+                Konfig.builder(AnnotatedObjectConfig.class);
         builder.template("templates/format/server.json");
 
         KonfigCompatibilityException exception = assertThrows(KonfigCompatibilityException.class,
@@ -122,7 +122,7 @@ class FieldKeyAnnotationTest {
 
     @Test
     void doesNotRequireParentKeysOfAbsoluteAnnotatedFields() throws Exception {
-        Konfig.ValueObject.Builder<RelocatedConfig> builder = Konfig.ValueObject.builder(RelocatedConfig.class);
+        KonfigLoader.Builder<RelocatedConfig> builder = Konfig.builder(RelocatedConfig.class);
         builder.template("templates/format/server.json");
         builder.json.string("{\"server\":{\"host\":\"relocated\",\"port\":7000}}");
 
@@ -134,7 +134,7 @@ class FieldKeyAnnotationTest {
 
     @Test
     void rejectsEnvironmentVariablesMissingFromEnvTemplates() {
-        Konfig.ValueObject.Builder<UndeclaredEnvConfig> builder = Konfig.ValueObject.builder(UndeclaredEnvConfig.class);
+        KonfigLoader.Builder<UndeclaredEnvConfig> builder = Konfig.builder(UndeclaredEnvConfig.class);
         builder.template("templates/annotation/app.env");
 
         KonfigCompatibilityException exception = assertThrows(KonfigCompatibilityException.class,
@@ -147,13 +147,24 @@ class FieldKeyAnnotationTest {
 
     @Test
     void rejectsKeysDeclaredAsObjectAndValue() {
-        Konfig.ValueObject.Builder<ServerConfig> builder = Konfig.ValueObject.builder(ServerConfig.class);
+        KonfigLoader.Builder<ServerConfig> builder = Konfig.builder(ServerConfig.class);
         builder.templates("templates/format/server.json", "templates/annotation/conflict.json");
 
         IllegalArgumentException exception = assertThrows(IllegalArgumentException.class,
                 () -> builder.build().build());
 
         assertTrue(exception.getMessage().contains("Template key 'server' is declared as both an object and a value"));
+    }
+
+    @Test
+    void rejectsAnnotatedObjectFieldsWithoutDeserializerEvenWithoutTemplates() {
+        KonfigLoader.Builder<AnnotatedObjectConfig> builder = Konfig.builder(AnnotatedObjectConfig.class);
+        builder.json.string("{\"server\":{\"host\":\"example.com\",\"port\":80}}");
+
+        IllegalArgumentException exception = assertThrows(IllegalArgumentException.class,
+                () -> builder.build().load());
+
+        assertTrue(exception.getMessage().contains("must be placed on a value field"));
     }
 
     record AppConfig(

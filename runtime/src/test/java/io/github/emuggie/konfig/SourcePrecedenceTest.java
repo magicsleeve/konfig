@@ -1,7 +1,5 @@
 package io.github.emuggie.konfig;
 
-import io.github.emuggie.konfig.converter.PropertyNameConverter;
-import io.github.emuggie.konfig.converter.SystemEnvNameConverter;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -14,34 +12,15 @@ class SourcePrecedenceTest {
         String path = System.getenv("PATH");
         assumeTrue(path != null);
 
-        PropertyNameConverter propertyConverter = new PropertyNameConverter() {
-            @Override
-            public String toPropertyKey(String propertyName, String delimiter) {
-                return propertyName.replace(".", delimiter);
-            }
-        };
-        SystemEnvNameConverter environmentConverter = new SystemEnvNameConverter() {
-            @Override
-            public String toSystemEnvName(String propertyName, String delimiter) {
-                return propertyName.equals("APP::server::host") && delimiter.equals("::") ? "PATH" : "MISSING";
-            }
-
-            @Override
-            public String toPropertyName(String systemEnvName, String delimiter) {
-                return systemEnvName.toLowerCase().replace(delimiter, ".");
-            }
-        };
-
-        Konfig.ValueObject.Builder<Configuration> builder =
-                Konfig.ValueObject.builder(Configuration.class);
+        KonfigLoader.Builder<Configuration> builder =
+                Konfig.builder(Configuration.class);
         builder.property
-                .delimiter("/")
-                .converter(propertyConverter)
+                .setDelimiter("/")
                 .file(TestResources.path("/config/properties/all-sources.properties"));
         builder.yaml.file(TestResources.path("/config/yaml/all-sources.yaml"));
         builder.xml.file(TestResources.path("/config/xml/all-sources.xml"));
         builder.json.file(TestResources.path("/config/json/all-sources.json"));
-        builder.env.delimiter("::").converter(environmentConverter).prefix("APP");
+        builder.env.setDelimiter("::").prefix("APP");
 
         Configuration config = builder.build().load();
 
@@ -53,6 +32,6 @@ class SourcePrecedenceTest {
     record Configuration(Server server) {
     }
 
-    record Server(String name, String host, int port) {
+    record Server(String name, @Konfig.SystemEnv(name = "PATH") String host, int port) {
     }
 }

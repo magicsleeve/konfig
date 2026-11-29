@@ -9,7 +9,7 @@ class TemplateValueValidationTest {
 
     @Test
     void rejectsYamlValueForKeyDeclaredOnlyByJsonTemplate() {
-        Konfig.ValueObject.Builder<ServerConfig> builder = Konfig.ValueObject.builder(ServerConfig.class);
+        KonfigLoader.Builder<ServerConfig> builder = Konfig.builder(ServerConfig.class);
         builder.template("templates/format/server.json");
         builder.yaml.string("server:\n  host: localhost\n  port: 8080\n");
 
@@ -21,7 +21,7 @@ class TemplateValueValidationTest {
 
     @Test
     void allowsYamlWhenTheKeyIsDeclaredByYamlTemplate() throws Exception {
-        Konfig.ValueObject.Builder<ServerConfig> builder = Konfig.ValueObject.builder(ServerConfig.class);
+        KonfigLoader.Builder<ServerConfig> builder = Konfig.builder(ServerConfig.class);
         builder.template("templates/format/server.yaml");
         builder.yaml.string("server:\n  host: from-yaml\n  port: 8080\n");
 
@@ -33,7 +33,7 @@ class TemplateValueValidationTest {
 
     @Test
     void rejectsValuesThatDoNotMatchTheDeclaredKeyType() {
-        Konfig.ValueObject.Builder<ServerConfig> builder = Konfig.ValueObject.builder(ServerConfig.class);
+        KonfigLoader.Builder<ServerConfig> builder = Konfig.builder(ServerConfig.class);
         builder.template("templates/format/server.yaml");
         builder.yaml.string("server:\n  host: localhost\n  port: not-an-integer\n");
 
@@ -45,7 +45,7 @@ class TemplateValueValidationTest {
 
     @Test
     void rejectsKeysThatAreNotDeclaredByTheTemplate() {
-        Konfig.ValueObject.Builder<ServerConfig> builder = Konfig.ValueObject.builder(ServerConfig.class);
+        KonfigLoader.Builder<ServerConfig> builder = Konfig.builder(ServerConfig.class);
         builder.template("templates/format/server.yaml");
         builder.yaml.string("server:\n  host: localhost\n  port: 8080\n  extra: value\n");
 

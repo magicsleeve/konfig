@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <plugin>
   <name>Konfig Maven Plugin</name>
-  <description>Compiles Konfig Specs before the main compilation and configures the Konfig annotation processor.</description>
+  <description>Compiles Konfig Specs before the main compilation and generates Konfig configuration sources.</description>
   <groupId>io.github.emuggie</groupId>
   <artifactId>konfig-maven-plugin</artifactId>
   <version>@version@</version>
@@ -11,7 +11,7 @@
   <mojos>
     <mojo>
       <goal>prepare</goal>
-      <description>Compiles configured Konfig Spec sources, copies their resources and exposes processor options as project properties.</description>
+      <description>Compiles configured Konfig Spec sources, copies their resources and generates configuration types and accessors.</description>
       <requiresDependencyResolution>compile</requiresDependencyResolution>
       <requiresDirectInvocation>false</requiresDirectInvocation>
       <requiresProject>true</requiresProject>
@@ -53,6 +53,13 @@
           <required>true</required>
           <editable>true</editable>
           <description>Directory receiving the compiled Specs and their resources.</description>
+        </parameter>
+        <parameter>
+          <name>generatedSourceDirectory</name>
+          <type>java.io.File</type>
+          <required>true</required>
+          <editable>true</editable>
+          <description>Directory receiving the generated configuration sources.</description>
         </parameter>
         <parameter>
           <name>stateDirectory</name>
@@ -102,6 +109,7 @@
         <specSourceDirectory implementation="java.io.File">${project.basedir}/src/konfig/java</specSourceDirectory>
         <specResourceDirectory implementation="java.io.File">${project.basedir}/src/konfig/resources</specResourceDirectory>
         <specOutputDirectory implementation="java.io.File">${project.build.directory}/konfig-classes</specOutputDirectory>
+        <generatedSourceDirectory implementation="java.io.File">${project.build.directory}/generated-sources/konfig</generatedSourceDirectory>
         <stateDirectory implementation="java.io.File">${project.build.directory}/konfig-state</stateDirectory>
         <release implementation="java.lang.String">${maven.compiler.release}</release>
         <source implementation="java.lang.String">${maven.compiler.source}</source>

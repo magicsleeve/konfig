@@ -1,7 +1,11 @@
 package io.github.emuggie.konfig;
 
-import io.github.emuggie.konfig.converter.SystemEnvNameConverter;
+import io.github.emuggie.konfig.locator.NamingLocator;
+import io.github.emuggie.konfig.schema.TemplateSchema;
+import java.lang.reflect.Field;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Properties;
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -15,8 +19,8 @@ class EnvironmentSourcesTest {
         String path = System.getenv("PATH");
         assumeTrue(path != null);
 
-        Konfig.ValueObject.Builder<EnvironmentPathConfig> builder =
-                Konfig.ValueObject.builder(EnvironmentPathConfig.class);
+        KonfigLoader.Builder<EnvironmentPathConfig> builder =
+                Konfig.builder(EnvironmentPathConfig.class);
         builder.env.all();
         EnvironmentPathConfig config = builder.build().load();
 
@@ -26,21 +30,10 @@ class EnvironmentSourcesTest {
     @Test
     void prefixDoesNotLoadEnvironmentValuesOutsideThePrefix() throws Exception {
         assumeTrue(System.getenv("PATH") != null);
-        SystemEnvNameConverter converter = new SystemEnvNameConverter() {
-            @Override
-            public String toSystemEnvName(String propertyName, String delimiter) {
-                return propertyName;
-            }
 
-            @Override
-            public String toPropertyName(String systemEnvName, String delimiter) {
-                return systemEnvName.equals("PATH") ? "OTHER::path" : systemEnvName;
-            }
-        };
-
-        Konfig.ValueObject.Builder<EnvironmentPathConfig> builder =
-                Konfig.ValueObject.builder(EnvironmentPathConfig.class);
-        builder.env.delimiter("::").converter(converter).prefix("APP");
+        KonfigLoader.Builder<EnvironmentPathConfig> builder =
+                Konfig.builder(EnvironmentPathConfig.class);
+        builder.env.setDelimiter("::").prefix("APP");
         EnvironmentPathConfig config = builder.build().load();
 
         assertNull(config.path());
@@ -53,8 +46,8 @@ class EnvironmentSourcesTest {
         Properties properties = new Properties();
         properties.setProperty("path", "from-properties");
 
-        Konfig.ValueObject.Builder<EnvironmentPathConfig> builder =
-                Konfig.ValueObject.builder(EnvironmentPathConfig.class);
+        KonfigLoader.Builder<EnvironmentPathConfig> builder =
+                Konfig.builder(EnvironmentPathConfig.class);
         builder.property.property(properties);
         builder.env.all().none();
         EnvironmentPathConfig config = builder.build().load();
@@ -66,8 +59,8 @@ class EnvironmentSourcesTest {
     void noneDoesNotLoadEnvironmentValues() throws Exception {
         assumeTrue(System.getenv("PATH") != null);
 
-        Konfig.ValueObject.Builder<EnvironmentPathConfig> builder =
-                Konfig.ValueObject.builder(EnvironmentPathConfig.class);
+        KonfigLoader.Builder<EnvironmentPathConfig> builder =
+                Konfig.builder(EnvironmentPathConfig.class);
         builder.env.none();
         EnvironmentPathConfig config = builder.build().load();
 
@@ -78,22 +71,13 @@ class EnvironmentSourcesTest {
     void loadsIndexedListOfPojo() throws Exception {
         String path = System.getenv("PATH");
         assumeTrue(path != null);
-        SystemEnvNameConverter converter = new SystemEnvNameConverter() {
-            @Override
-            public String toSystemEnvName(String propertyName, String delimiter) {
-                return propertyName.equals("APP::servers::0::name") ? "PATH" : "UNMATCHED";
-            }
-
-            @Override
-            public String toPropertyName(String systemEnvName, String delimiter) {
-                return systemEnvName;
-            }
-        };
-
-        Konfig.ValueObject.Builder<EnvironmentListConfig> builder =
-                Konfig.ValueObject.builder(EnvironmentListConfig.class);
-        builder.env.delimiter("::").converter(converter).prefix("APP");
-        EnvironmentListConfig config = builder.build().load();
+        KonfigSettings settings = Konfig.Settings.copy();
+        settings.systemEnv.setDelimiter("::").setLocator(NamingLocator.of(name -> name.toUpperCase()));
+        KonfigEngine engine = new KonfigEngine(settings);
+        Map<List<Field>, Object> values = new LinkedHashMap<>();
+        engine.applyEnvironment(EnvironmentListConfig.class, Map.of("APP::SERVERS::0::NAME", path), "APP",
+                TemplateSchema.EMPTY, values);
+        EnvironmentListConfig config = engine.instantiate(EnvironmentListConfig.class, List.of(), values);
 
         assertEquals(List.of(new EnvironmentItem(path)), config.servers());
     }

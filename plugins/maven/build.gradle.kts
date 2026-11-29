@@ -6,6 +6,7 @@ plugins {
 }
 
 dependencies {
+    implementation(project(":runtime"))
     compileOnly("org.apache.maven:maven-plugin-api:3.9.9")
     compileOnly("org.apache.maven:maven-core:3.9.9")
     compileOnly("javax.inject:javax.inject:1")

@@ -1,5 +1,7 @@
 package io.github.emuggie.konfig.deserializer;
 
+import com.fasterxml.jackson.databind.JsonNode;
+
 public final class YamlDefaultDeserializer implements YamlDeserializer<Object> {
 
     public static final YamlDefaultDeserializer INSTANCE = new YamlDefaultDeserializer();
@@ -8,7 +10,7 @@ public final class YamlDefaultDeserializer implements YamlDeserializer<Object> {
     }
 
     @Override
-    public Object deserialize(Object value) {
-        return value;
+    public Object deserialize(JsonNode node) {
+        return JsonDefaultDeserializer.INSTANCE.deserialize(node);
     }
 }

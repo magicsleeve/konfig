@@ -12,10 +12,11 @@ public record TemplateSchema(
         Map<String, TemplateScalar> environmentVariables,
         Map<String, Map<String, List<String>>> declarations,
         Map<String, KeyOrigin> origins,
-        Map<String, List<String>> duplicateKeys) {
+        Map<String, List<String>> duplicateKeys,
+        List<TemplateDocument> documents) {
 
     public static final TemplateSchema EMPTY = new TemplateSchema(
-            new TemplateObject(Map.of()), Map.of(), Map.of(), Map.of(), Map.of(), Map.of());
+            new TemplateObject(Map.of()), Map.of(), Map.of(), Map.of(), Map.of(), Map.of(), List.of());
 
     public TemplateSchema {
         Objects.requireNonNull(root, "root");
@@ -33,11 +34,16 @@ public record TemplateSchema(
         Objects.requireNonNull(duplicateKeys, "duplicateKeys")
                 .forEach((key, templates) -> duplicates.put(key, List.copyOf(templates)));
         duplicateKeys = Collections.unmodifiableMap(duplicates);
+        documents = List.copyOf(Objects.requireNonNull(documents, "documents"));
     }
 
     public boolean isEmpty() {
         return formatRoots.values().stream().allMatch(object -> object.fields().isEmpty())
                 && environmentVariables.isEmpty();
+    }
+
+    public List<TemplateDocument> documents(String format) {
+        return documents.stream().filter(document -> document.format().equals(format)).toList();
     }
 
     public List<String> declaringTemplates(String format, String key) {

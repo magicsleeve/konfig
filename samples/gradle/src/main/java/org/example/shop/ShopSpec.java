@@ -1,6 +1,7 @@
 package org.example.shop;
 
 import io.github.emuggie.konfig.Konfig;
+import io.github.emuggie.konfig.KonfigLoader;
 import org.example.shop.model.PaymentConfig;
 import org.example.shop.model.PlatformConfig;
 import org.example.shop.model.ShopConfig;
@@ -8,20 +9,20 @@ import org.example.shop.model.ShopConfig;
 @Konfig.Configuration(basePackage = "org.example.shop.generated")
 public class ShopSpec {
 
-    public Konfig.ValueObject<ShopConfig> shop() {
-        return Konfig.ValueObject.builder(ShopConfig.class)
+    public KonfigLoader<ShopConfig> shop() {
+        return Konfig.builder(ShopConfig.class)
                 .template("konfig/shop/shop.yaml")
                 .build();
     }
 
-    public Konfig.ValueObject<PaymentConfig> payment() {
-        return Konfig.ValueObject.builder(PaymentConfig.class)
+    public KonfigLoader<PaymentConfig> payment() {
+        return Konfig.builder(PaymentConfig.class)
                 .template("konfig/shop/payment.json")
                 .build();
     }
 
-    public Konfig.ValueObject<PlatformConfig> platform() {
-        return Konfig.ValueObject.builder(PlatformConfig.class)
+    public KonfigLoader<PlatformConfig> platform() {
+        return Konfig.builder(PlatformConfig.class)
                 .templates(
                         "konfig/shop/features.xml",
                         "konfig/shop/infra.toml",
@@ -30,8 +31,8 @@ public class ShopSpec {
                 .build();
     }
 
-    public Konfig.ValueObject<?> catalogConfig() {
-        return Konfig.ValueObject.builder()
+    public KonfigLoader<?> catalogConfig() {
+        return Konfig.builder()
                 .templates("konfig/shop/catalog.yaml", "konfig/shop/catalog.json")
                 .build();
     }

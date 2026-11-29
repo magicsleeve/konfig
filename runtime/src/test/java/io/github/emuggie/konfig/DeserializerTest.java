@@ -1,7 +1,8 @@
 package io.github.emuggie.konfig;
 
 import com.fasterxml.jackson.databind.JsonNode;
-import io.github.emuggie.konfig.converter.CamelCasePropertyNameConverter;
+import io.github.emuggie.konfig.locator.KebabCaseLocator;
+import io.github.emuggie.konfig.deserializer.JsonDefaultDeserializer;
 import io.github.emuggie.konfig.deserializer.JsonDeserializer;
 import io.github.emuggie.konfig.deserializer.PropertiesDeserializer;
 import io.github.emuggie.konfig.deserializer.SystemEnvDeserializer;
@@ -13,7 +14,6 @@ import java.net.URI;
 import java.nio.file.Path;
 import java.time.Duration;
 import org.junit.jupiter.api.Test;
-import org.tomlj.TomlTable;
 import org.w3c.dom.Element;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -26,7 +26,7 @@ class DeserializerTest {
     void passesFormatNativeNodesToDeserializers() throws Exception {
         String path = System.getenv("PATH");
         assumeTrue(path != null);
-        Konfig.ValueObject.Builder<NativeConfig> builder = Konfig.ValueObject.builder(NativeConfig.class);
+        KonfigLoader.Builder<NativeConfig> builder = Konfig.builder(NativeConfig.class);
         builder.templates("templates/deserializer/app.json", "templates/deserializer/app.yaml",
                 "templates/deserializer/app.toml", "templates/deserializer/app.xml",
                 "templates/deserializer/app.properties", "templates/deserializer/app.env");
@@ -48,8 +48,25 @@ class DeserializerTest {
     }
 
     @Test
+    void appliesLoaderDeserializerToFieldsWithoutTheirOwnDeserializer() throws Exception {
+        KonfigLoader.Builder<FormatDefaultConfig> builder = Konfig.builder(FormatDefaultConfig.class);
+        builder.template("templates/deserializer/app.json");
+        builder.json.setDeserializer(node -> node.isTextual()
+                ? node.asText().toUpperCase()
+                : JsonDefaultDeserializer.INSTANCE.deserialize(node));
+        builder.json.string("{\"timeout\":\"PT30S\",\"price\":{\"amount\":1,\"currency\":\"krw\"},"
+                + "\"server\":{\"host\":\"example.com\"}}");
+
+        FormatDefaultConfig config = builder.build().build();
+
+        assertEquals("EXAMPLE.COM", config.server().host());
+        assertEquals(Duration.ofSeconds(30), config.timeout());
+        assertEquals(new Money(1, "krw"), config.price());
+    }
+
+    @Test
     void rejectsDeserializersProducingAnotherType() {
-        Konfig.ValueObject.Builder<WrongTypeConfig> builder = Konfig.ValueObject.builder(WrongTypeConfig.class);
+        KonfigLoader.Builder<WrongTypeConfig> builder = Konfig.builder(WrongTypeConfig.class);
         builder.template("templates/deserializer/app.json");
 
         KonfigCompatibilityException exception = assertThrows(KonfigCompatibilityException.class,
@@ -59,8 +76,8 @@ class DeserializerTest {
     }
 
     @Test
-    void prefersExplicitNameOverConverter() {
-        Konfig.ValueObject.Builder<NamedConfig> builder = Konfig.ValueObject.builder(NamedConfig.class);
+    void prefersExplicitNameOverLocator() {
+        KonfigLoader.Builder<NamedConfig> builder = Konfig.builder(NamedConfig.class);
         builder.template("templates/deserializer/app.yaml");
 
         KonfigCompatibilityException exception = assertThrows(KonfigCompatibilityException.class,
@@ -74,7 +91,7 @@ class DeserializerTest {
             @Konfig.Json(deserializer = MoneyNode.class) Money price,
             Server server,
             @Konfig.Yaml(deserializer = UriValue.class) URI homepage,
-            @Konfig.Yaml(converter = CamelCasePropertyNameConverter.class) String serviceName,
+            @Konfig.Yaml(locator = KebabCaseLocator.class) String serviceName,
             @Konfig.Toml(deserializer = EndpointTable.class) String endpoint,
             @Konfig.Xml(deserializer = FeatureElement.class) String feature,
             @Konfig.Properties(name = "retry.delay", deserializer = DurationText.class) Duration retryDelay,
@@ -88,6 +105,12 @@ class DeserializerTest {
     record Money(long amount, String currency) {
     }
 
+    record FormatDefaultConfig(
+            @Konfig.Json(deserializer = DurationNode.class) Duration timeout,
+            @Konfig.Json(deserializer = MoneyNode.class) Money price,
+            Server server) {
+    }
+
     record WrongTypeConfig(
             @Konfig.Json(deserializer = DurationNode.class) String timeout,
             @Konfig.Json(deserializer = MoneyNode.class) Money price,
@@ -95,7 +118,7 @@ class DeserializerTest {
     }
 
     record NamedConfig(
-            @Konfig.Yaml(name = "serviceName", converter = CamelCasePropertyNameConverter.class) String serviceName,
+            @Konfig.Yaml(name = "serviceName", locator = KebabCaseLocator.class) String serviceName,
             @Konfig.Yaml String homepage) {
     }
 
@@ -115,16 +138,15 @@ class DeserializerTest {
 
     static final class UriValue implements YamlDeserializer<URI> {
         @Override
-        public URI deserialize(Object value) {
-            return URI.create((String) value);
+        public URI deserialize(JsonNode node) {
+            return URI.create(node.asText());
         }
     }
 
     static final class EndpointTable implements TomlDeserializer<String> {
         @Override
-        public String deserialize(Object value) {
-            TomlTable table = (TomlTable) value;
-            return table.getString("host") + ":" + table.getLong("port");
+        public String deserialize(JsonNode node) {
+            return node.get("host").asText() + ":" + node.get("port").asLong();
         }
     }
 

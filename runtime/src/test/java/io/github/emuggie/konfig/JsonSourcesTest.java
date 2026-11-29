@@ -1,6 +1,6 @@
 package io.github.emuggie.konfig;
 
-import io.github.emuggie.konfig.converter.CamelCasePropertyNameConverter;
+import io.github.emuggie.konfig.locator.KebabCaseLocator;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
@@ -10,7 +10,7 @@ class JsonSourcesTest {
 
     @Test
     void loadsJsonFromString() throws Exception {
-        Konfig.ValueObject.Builder<StringConfig> builder = Konfig.ValueObject.builder(StringConfig.class);
+        KonfigLoader.Builder<StringConfig> builder = Konfig.builder(StringConfig.class);
         builder.json.string("{\"name\":\"from-string\"}");
 
         StringConfig config = builder.build().load();
@@ -20,7 +20,7 @@ class JsonSourcesTest {
 
     @Test
     void loadsNestedRecordsCollectionsAndUsesExactNamesByDefault() throws Exception {
-        Konfig.ValueObject.Builder<JsonConfig> builder = Konfig.ValueObject.builder(JsonConfig.class);
+        KonfigLoader.Builder<JsonConfig> builder = Konfig.builder(JsonConfig.class);
         builder.json.file(TestResources.path("/config/json/config.json"));
 
         JsonConfig config = builder.build().load();
@@ -34,10 +34,10 @@ class JsonSourcesTest {
 
     @Test
     void allowsExplicitCamelCaseConversion() throws Exception {
-        Konfig.ValueObject.Builder<CamelCaseConfig> builder =
-                Konfig.ValueObject.builder(CamelCaseConfig.class);
+        KonfigLoader.Builder<CamelCaseConfig> builder =
+                Konfig.builder(CamelCaseConfig.class);
         builder.json
-                .converter(CamelCasePropertyNameConverter.INSTANCE)
+                .setLocator(KebabCaseLocator.INSTANCE)
                 .file(TestResources.path("/config/json/camel-case.json"));
 
         CamelCaseConfig config = builder.build().load();

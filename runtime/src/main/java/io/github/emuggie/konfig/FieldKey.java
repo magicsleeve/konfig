@@ -1,19 +1,13 @@
 package io.github.emuggie.konfig;
 
-import io.github.emuggie.konfig.converter.JsonDefaultConverter;
-import io.github.emuggie.konfig.converter.PropertiesDefaultConverter;
-import io.github.emuggie.konfig.converter.PropertyNameConverter;
-import io.github.emuggie.konfig.converter.SystemEnvDefaultConverter;
-import io.github.emuggie.konfig.converter.SystemEnvNameConverter;
-import io.github.emuggie.konfig.converter.TomlDefaultConverter;
-import io.github.emuggie.konfig.converter.XmlDefaultConverter;
-import io.github.emuggie.konfig.converter.YamlDefaultConverter;
+import io.github.emuggie.konfig.deserializer.InheritDeserializer;
 import io.github.emuggie.konfig.deserializer.JsonDefaultDeserializer;
 import io.github.emuggie.konfig.deserializer.PropertiesDefaultDeserializer;
 import io.github.emuggie.konfig.deserializer.SystemEnvDefaultDeserializer;
 import io.github.emuggie.konfig.deserializer.TomlDefaultDeserializer;
 import io.github.emuggie.konfig.deserializer.XmlDefaultDeserializer;
 import io.github.emuggie.konfig.deserializer.YamlDefaultDeserializer;
+import io.github.emuggie.konfig.locator.InheritLocator;
 import java.lang.reflect.Field;
 import java.lang.reflect.ParameterizedType;
 import java.lang.reflect.Type;
@@ -25,18 +19,10 @@ record FieldKey(
         String format,
         String name,
         boolean relative,
-        Class<?> converter,
+        Class<?> locator,
         Class<?> deserializer) {
 
     static final String ENV = "ENV";
-
-    private static final Set<Class<?>> DEFAULT_CONVERTERS = Set.of(
-            JsonDefaultConverter.class,
-            YamlDefaultConverter.class,
-            TomlDefaultConverter.class,
-            XmlDefaultConverter.class,
-            PropertiesDefaultConverter.class,
-            SystemEnvDefaultConverter.class);
 
     private static final Set<Class<?>> DEFAULT_DESERIALIZERS = Set.of(
             JsonDefaultDeserializer.class,
@@ -50,34 +36,42 @@ record FieldKey(
         List<FieldKey> keys = new ArrayList<>();
         Konfig.Json json = field.getAnnotation(Konfig.Json.class);
         if (json != null) {
-            keys.add(new FieldKey("JSON", json.name(), json.relative(), json.converter(), json.deserializer()));
+            keys.add(new FieldKey("JSON", json.name(), json.relative(), json.locator(), json.deserializer()));
         }
         Konfig.Yaml yaml = field.getAnnotation(Konfig.Yaml.class);
         if (yaml != null) {
-            keys.add(new FieldKey("YAML", yaml.name(), yaml.relative(), yaml.converter(), yaml.deserializer()));
+            keys.add(new FieldKey("YAML", yaml.name(), yaml.relative(), yaml.locator(), yaml.deserializer()));
         }
         Konfig.Toml toml = field.getAnnotation(Konfig.Toml.class);
         if (toml != null) {
-            keys.add(new FieldKey("TOML", toml.name(), toml.relative(), toml.converter(), toml.deserializer()));
+            keys.add(new FieldKey("TOML", toml.name(), toml.relative(), toml.locator(), toml.deserializer()));
         }
         Konfig.Xml xml = field.getAnnotation(Konfig.Xml.class);
         if (xml != null) {
-            keys.add(new FieldKey("XML", xml.name(), xml.relative(), xml.converter(), xml.deserializer()));
+            keys.add(new FieldKey("XML", xml.name(), xml.relative(), xml.locator(), xml.deserializer()));
         }
         Konfig.Properties properties = field.getAnnotation(Konfig.Properties.class);
         if (properties != null) {
-            keys.add(new FieldKey("PROPERTIES", properties.name(), properties.relative(), properties.converter(),
+            keys.add(new FieldKey("PROPERTIES", properties.name(), properties.relative(), properties.locator(),
                     properties.deserializer()));
         }
         Konfig.SystemEnv systemEnv = field.getAnnotation(Konfig.SystemEnv.class);
         if (systemEnv != null) {
-            keys.add(new FieldKey(ENV, systemEnv.name(), false, systemEnv.converter(), systemEnv.deserializer()));
+            keys.add(new FieldKey(ENV, systemEnv.name(), false, InheritLocator.class, systemEnv.deserializer()));
         }
         if (keys.size() > 1) {
             throw new IllegalArgumentException("Field " + field.getDeclaringClass().getName() + "." + field.getName()
                     + " declares more than one key annotation");
         }
         return keys.isEmpty() ? null : keys.getFirst();
+    }
+
+    static boolean isDefaultDeserializer(Class<?> type) {
+        return DEFAULT_DESERIALIZERS.contains(type);
+    }
+
+    static boolean isCustomDeserializer(Class<?> type) {
+        return type != InheritDeserializer.class && !isDefaultDeserializer(type);
     }
 
     static boolean isAnnotated(Field field) {
@@ -102,20 +96,20 @@ record FieldKey(
         return !name.isBlank();
     }
 
-    boolean customConverter() {
-        return !DEFAULT_CONVERTERS.contains(converter);
+    boolean ownLocator() {
+        return locator != InheritLocator.class;
     }
 
     boolean customDeserializer() {
-        return !DEFAULT_DESERIALIZERS.contains(deserializer);
+        return isCustomDeserializer(deserializer);
     }
 
-    PropertyNameConverter propertyNameConverter() {
-        return (PropertyNameConverter) Instances.of(converter);
+    boolean defaultDeserializer() {
+        return isDefaultDeserializer(deserializer);
     }
 
-    SystemEnvNameConverter systemEnvNameConverter() {
-        return (SystemEnvNameConverter) Instances.of(converter);
+    Object locatorInstance() {
+        return Instances.of(locator);
     }
 
     Object deserializerInstance() {

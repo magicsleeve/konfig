@@ -10,7 +10,7 @@ class CollectionOverrideTest {
 
     @Test
     void rejectsCollectionsProvidedByMoreThanOneSource() {
-        Konfig.ValueObject.Builder<TagConfig> builder = Konfig.ValueObject.builder(TagConfig.class);
+        KonfigLoader.Builder<TagConfig> builder = Konfig.builder(TagConfig.class);
         builder.template("templates/collection/tags.yaml");
         builder.yaml.string("name: first\ntags: [a, b]\n");
         builder.yaml.string("tags: [c]\n");
@@ -23,7 +23,7 @@ class CollectionOverrideTest {
 
     @Test
     void allowsScalarOverridesNextToCollections() throws Exception {
-        Konfig.ValueObject.Builder<TagConfig> builder = Konfig.ValueObject.builder(TagConfig.class);
+        KonfigLoader.Builder<TagConfig> builder = Konfig.builder(TagConfig.class);
         builder.template("templates/collection/tags.yaml");
         builder.yaml.string("name: first\ntags: [a, b]\n");
         builder.yaml.string("name: second\n");

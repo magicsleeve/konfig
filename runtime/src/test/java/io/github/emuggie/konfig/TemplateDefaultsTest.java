@@ -10,7 +10,7 @@ class TemplateDefaultsTest {
 
     @Test
     void appliesTemplateValuesAsInitialValues() throws Exception {
-        Konfig.ValueObject.Builder<AppConfig> builder = Konfig.ValueObject.builder(AppConfig.class);
+        KonfigLoader.Builder<AppConfig> builder = Konfig.builder(AppConfig.class);
         builder.templates("templates/defaults/app.yaml", "templates/defaults/app.env");
 
         AppConfig config = builder.build().build();
@@ -25,7 +25,7 @@ class TemplateDefaultsTest {
 
     @Test
     void sourcesOverrideTemplateValuesIncludingCollections() throws Exception {
-        Konfig.ValueObject.Builder<AppConfig> builder = Konfig.ValueObject.builder(AppConfig.class);
+        KonfigLoader.Builder<AppConfig> builder = Konfig.builder(AppConfig.class);
         builder.templates("templates/defaults/app.yaml", "templates/defaults/app.env");
         builder.yaml.string("port: 9090\ncreatedAt: 2026-01-01T10:00:00\ntags: [a, b]\n");
 

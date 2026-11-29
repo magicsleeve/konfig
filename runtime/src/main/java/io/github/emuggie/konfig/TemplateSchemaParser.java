@@ -1,8 +1,8 @@
 package io.github.emuggie.konfig;
 
-import io.github.emuggie.konfig.configuration.SystemEnvConfiguration;
 import io.github.emuggie.konfig.schema.KeyOrigin;
 import io.github.emuggie.konfig.schema.TemplateCollection;
+import io.github.emuggie.konfig.schema.TemplateDocument;
 import io.github.emuggie.konfig.schema.TemplateNode;
 import io.github.emuggie.konfig.schema.TemplateObject;
 import io.github.emuggie.konfig.schema.TemplateScalar;
@@ -31,7 +31,7 @@ final class TemplateSchemaParser {
     private TemplateSchemaParser() {
     }
 
-    static TemplateSchema parse(Konfig.ValueObject<?> data, ClassLoader loader) throws IOException {
+    static TemplateSchema parse(KonfigLoader<?> data, ClassLoader loader) throws IOException {
         if (data.templatePaths().isEmpty()) {
             return TemplateSchema.EMPTY;
         }
@@ -41,6 +41,7 @@ final class TemplateSchemaParser {
         Map<String, Map<String, List<String>>> declarations = new LinkedHashMap<>();
         Map<String, KeyOrigin> origins = new LinkedHashMap<>();
         Map<String, List<String>> generationTemplates = new LinkedHashMap<>();
+        List<TemplateDocument> documents = new ArrayList<>();
         for (String path : data.templatePaths()) {
             byte[] content;
             try (InputStream input = openTemplate(loader, path)) {
@@ -49,7 +50,7 @@ final class TemplateSchemaParser {
             String format = sourceFormat(path);
             TemplateObject parsed;
             if (ENV.equals(format)) {
-                SystemEnvConfiguration systemEnv = data.systemEnvConfiguration();
+                KonfigSettings systemEnv = data.settings();
                 Map<String, Object> tree = new LinkedHashMap<>();
                 for (Map.Entry<String, String> entry
                         : parseEnvironmentEntries(path, new ByteArrayInputStream(content)).entrySet()) {
@@ -63,7 +64,9 @@ final class TemplateSchemaParser {
                 }
                 parsed = toObject(tree, UnaryOperator.identity(), true);
             } else {
-                parsed = parseStructured(path, format, new ByteArrayInputStream(content), data);
+                Object root = templateRoot(path, format, content, data);
+                documents.add(new TemplateDocument(path, format, root));
+                parsed = parseStructured(format, root);
                 formatRoots.merge(format, parsed, (first, second) -> mergeObjects("", first, second));
                 collectValueKeys(parsed, "", key -> declare(declarations, format, key, path));
                 collectValueKeys(parsed, "", key -> origins.putIfAbsent(key, new KeyOrigin(format, key)));
@@ -82,7 +85,8 @@ final class TemplateSchemaParser {
                 duplicateKeys.put(key, templates);
             }
         });
-        return new TemplateSchema(generation, formatRoots, environmentVariables, declarations, origins, duplicateKeys);
+        return new TemplateSchema(
+                generation, formatRoots, environmentVariables, declarations, origins, duplicateKeys, documents);
     }
 
     private static void declare(
@@ -94,12 +98,11 @@ final class TemplateSchemaParser {
         }
     }
 
-    private static String environmentPropertyPath(SystemEnvConfiguration systemEnv, String name, String templatePath)
+    private static String environmentPropertyPath(KonfigSettings systemEnv, String name, String templatePath)
             throws IOException {
-        String propertyPath = systemEnv.toPropertyName(name);
-        if (!systemEnv.delimiter().isEmpty()) {
-            propertyPath = propertyPath.replace(systemEnv.delimiter(), ".");
-        }
+        String delimiter = systemEnv.environmentDelimiter();
+        String lowerName = name.toLowerCase(Locale.ROOT);
+        String propertyPath = delimiter.isEmpty() ? lowerName : lowerName.replace(delimiter, ".");
         if (propertyPath.isBlank()) {
             throw new IOException("Invalid .env entry at " + templatePath + ": environment variable name "
                     + name + " resolves to an empty path");
@@ -108,12 +111,11 @@ final class TemplateSchemaParser {
     }
 
     private static void recordEnvironmentOrigin(
-            Map<String, KeyOrigin> origins, SystemEnvConfiguration systemEnv, String[] segments, String name) {
+            Map<String, KeyOrigin> origins, KonfigSettings systemEnv, String[] segments, String name) {
         for (int i = 0; i < segments.length; i++) {
             if (isIndex(segments[i]) && i > 0) {
                 String collectionPath = String.join(".", java.util.Arrays.copyOfRange(segments, 0, i));
-                origins.putIfAbsent(collectionPath, new KeyOrigin(ENV, systemEnv.toSystemEnvName(
-                        collectionPath.replace(".", systemEnv.delimiter()))));
+                origins.putIfAbsent(collectionPath, new KeyOrigin(ENV, systemEnv.toSystemEnvName(collectionPath)));
                 return;
             }
         }
@@ -130,26 +132,35 @@ final class TemplateSchemaParser {
         consumer.accept(path);
     }
 
-    private static TemplateObject parseStructured(
-            String path, String format, InputStream input, Konfig.ValueObject<?> data) throws IOException {
+    private static Object templateRoot(String path, String format, byte[] content, KonfigLoader<?> data)
+            throws IOException {
+        if (!"PROPERTIES".equals(format)) {
+            return StructuredConfigurationLoader.templateRoot(format, content, path);
+        }
+        Properties loaded = new Properties();
+        loaded.load(new ByteArrayInputStream(content));
+        String delimiter = data.settings().propertiesDelimiter();
+        Map<String, String> normalized = new LinkedHashMap<>();
+        for (String rawName : loaded.stringPropertyNames()) {
+            normalized.put(normalizePropertyName(rawName, delimiter), loaded.getProperty(rawName));
+        }
+        return normalized;
+    }
+
+    @SuppressWarnings("unchecked")
+    private static TemplateObject parseStructured(String format, Object root) {
         return switch (format) {
-            case "YAML" -> toObject(StructuredConfigurationLoader.loadYamlTree(input), UnaryOperator.identity(), false);
-            case "JSON" -> toObject(StructuredConfigurationLoader.loadJsonTree(input), UnaryOperator.identity(), false);
-            case "TOML" -> toObject(StructuredConfigurationLoader.loadTomlTree(input), UnaryOperator.identity(), true);
-            case "XML" -> toObject(
-                    StructuredConfigurationLoader.loadXmlTree(input, path), UnaryOperator.identity(), true);
+            case "YAML", "JSON" -> toObject(StructuredConfigurationLoader.treeMap(root, format),
+                    UnaryOperator.identity(), false);
+            case "TOML", "XML" -> toObject(StructuredConfigurationLoader.treeMap(root, format),
+                    UnaryOperator.identity(), true);
             case "PROPERTIES" -> {
-                Properties loaded = new Properties();
-                loaded.load(input);
-                String delimiter = data.propertiesConfiguration().delimiter();
-                Map<String, Object> root = new LinkedHashMap<>();
-                for (String rawName : loaded.stringPropertyNames()) {
-                    putTreeSegment(root, normalizePropertyName(rawName, delimiter).split("\\.", -1), 0,
-                            loaded.getProperty(rawName));
-                }
-                yield toObject(root, UnaryOperator.identity(), true);
+                Map<String, Object> tree = new LinkedHashMap<>();
+                ((Map<String, String>) root).forEach((name, value) ->
+                        putTreeSegment(tree, name.split("\\.", -1), 0, value));
+                yield toObject(tree, UnaryOperator.identity(), true);
             }
-            default -> throw new IllegalArgumentException("Unsupported template format for " + path);
+            default -> throw new IllegalArgumentException("Unsupported template format " + format);
         };
     }
 

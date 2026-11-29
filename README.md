@@ -12,9 +12,9 @@ Konfig는 설정 템플릿을 기준으로 Java 설정 타입을 만들고, 런�
 
 | 모듈 | 역할 |
 | --- | --- |
-| `runtime` | `Konfig` API, 설정 소스 로더, Jakarta Bean Validation, annotation processor를 제공하는 런타임 라이브러리 |
+| `runtime` | `Konfig` API, 설정 소스 로더, Jakarta Bean Validation, 코드 생성기를 제공하는 런타임 라이브러리 |
 | `plugins/gradle` | `src/konfig/java` Spec과 main source tree에서 자동 탐지한 Spec을 선행 컴파일하는 Gradle 플러그인 |
-| `plugins/maven` | Maven에서 Spec을 먼저 컴파일하고 main 컴파일에 annotation processor를 연결하는 확장 플러그인 |
+| `plugins/maven` | Maven에서 Spec을 먼저 컴파일하고 main 컴파일 전에 설정 타입을 생성하는 확장 플러그인 |
 
 빌드 흐름은 Spec과 템플릿을 먼저 읽어 설정 record 및 Spec 패키지 아래 `konfig` 접근자 클래스를 생성하고, 애플리케이션 컴파일 시 생성 타입을 사용하게 하는 방식입니다. 런타임에는 접근자가 Spec을 등록하고, `build()`가 호출될 때 설정 소스를 순서대로 읽어 객체를 생성하고 검증합니다. 등록 정보는 재사용하지만 설정 객체의 로드 결과는 캐싱하지 않습니다.
 
@@ -28,7 +28,7 @@ Konfig는 설정 템플릿을 기준으로 Java 설정 타입을 만들고, 런�
 
 모듈별 산출물은 `runtime/build/libs`, `plugins/gradle/build/libs`, `plugins/maven/build/libs`에 생성됩니다. 샘플 프로젝트는 `samples/gradle`과 `samples/maven`에 있습니다. 현재 버전은 `0.1.0-SNAPSHOT`이며, Gradle 설정에는 Maven Central 또는 Gradle Plugin Portal 배포가 구성되어 있지 않습니다. 아래 설치 예시의 좌표는 게시된 최신 버전을 가리키지 않습니다. 외부 프로젝트에서 사용하려면 모듈을 로컬 또는 사내 Maven 저장소에 게시하고, Gradle 플러그인도 해당 빌드에서 사용할 수 있도록 설정해야 합니다.
 
-두 샘플은 반환 타입별로 예제를 구성합니다. `Konfig.ValueObject<?>`에서 생성되는 record, 선언한 `ServerConfig` record, `Map<String, Object>` 반환 예제가 있습니다. 각 Spec은 YAML·JSON·TOML·Properties·XML 템플릿을 함께 지정합니다. main에서는 클래스패스 리소스와 환경 변수 source를 순서대로 섞어 적용합니다. 이후 source가 앞 source의 같은 키 값을 덮어씁니다.
+두 샘플은 반환 타입별로 예제를 구성합니다. `KonfigLoader<?>`에서 생성되는 record, 선언한 `ServerConfig` record, `Map<String, Object>` 반환 예제가 있습니다. 각 Spec은 YAML·JSON·TOML·Properties·XML 템플릿을 함께 지정합니다. main에서는 클래스패스 리소스와 환경 변수 source를 순서대로 섞어 적용합니다. 이후 source가 앞 source의 같은 키 값을 덮어씁니다.
 
 샘플의 설정 값은 `src/main/resources/konfig/`와 `src/main/resources/config/`에 두고 `.resource(...)`로 읽습니다. Gradle 샘플은 `run` 작업에서 환경 변수 예제를 설정합니다. 저장소 루트에서 `./gradlew publishToMavenLocal`을 실행한 뒤 샘플을 실행할 수 있습니다.
 
@@ -40,11 +40,13 @@ SERVER_HOST=from-environment SERVER_PORT=9090 mvn -f samples/maven/pom.xml compi
 
 ## 설치
 
-원격 저장소 배포 설정은 아직 없습니다. `runtime` 모듈(`io.github.emuggie:konfig-runtime`)이 런타임 API와 annotation processor를 제공합니다. Gradle은 `src/konfig/java`와 main source tree에서 Spec을 찾아 선행 컴파일합니다. Maven 플러그인의 기본 Spec 경로는 `src/konfig/java`이며, `specSourceDirectory`와 `specResourceDirectory`로 바꿀 수 있습니다.
+원격 저장소 배포 설정은 아직 없습니다. `runtime` 모듈(`io.github.emuggie:konfig-runtime`)이 런타임 API와 코드 생성기를 제공합니다. Gradle은 `src/konfig/java`와 main source tree에서 Spec을 찾아 선행 컴파일합니다. Maven 플러그인의 기본 Spec 경로는 `src/konfig/java`이며, `specSourceDirectory`와 `specResourceDirectory`로 바꿀 수 있습니다.
 
 ### Gradle
 
 `plugins/gradle` 모듈의 `io.github.emuggie.konfig` 플러그인을 적용합니다. Gradle 플러그인은 `src/main/java`에서 `@Konfig.Configuration`이 붙은 Spec을 자동으로 찾아 먼저 컴파일하므로, main 클래스와 Spec을 같은 소스 디렉터리에 둘 수 있습니다. 기존처럼 `src/konfig/java`에 Spec을 분리해 두는 구성도 지원합니다.
+
+플러그인은 `compileKonfigJava` → `generateKonfigSources` → `compileJava` 순서로 동작합니다. `generateKonfigSources`가 컴파일된 Spec을 실행해 템플릿을 검증하고, record와 접근자를 `build/generated/sources/konfig/java/main`에 생성합니다. 템플릿이나 Spec이 바뀌지 않으면 이 태스크는 건너뜁니다. annotation processor는 사용하지 않습니다.
 
 ```kotlin
 plugins {
@@ -58,7 +60,7 @@ dependencies {
 
 ### Maven
 
-`plugins/maven` 모듈의 `konfig-maven-plugin`을 `<extensions>true</extensions>`로 선언합니다. 실행 바인딩과 컴파일러 설정은 플러그인이 자동으로 추가합니다.
+`plugins/maven` 모듈의 `konfig-maven-plugin`을 `<extensions>true</extensions>`로 선언합니다. 실행 바인딩은 플러그인이 자동으로 추가합니다.
 
 ```xml
 <dependencies>
@@ -82,9 +84,8 @@ dependencies {
 ```
 
 - `konfig:prepare`가 `process-resources` 단계에서 기본 경로 `src/konfig/java`를 `target/konfig-classes`로 컴파일하고 `src/konfig/resources`를 복사한 뒤, 결과를 `target/classes`에도 복사합니다. `specSourceDirectory`와 `specResourceDirectory`를 지정해 경로를 변경할 수 있습니다. 그래서 main 코드가 Spec 타입을 참조할 수 있고 JAR에도 포함됩니다.
-- main 컴파일(`default-compile`)에 processor 옵션, `annotationProcessorPaths`의 `konfig-runtime`, `proc=full`을 추가합니다. 사용자가 지정한 `compilerArgs`, `annotationProcessorPaths`, `proc`은 유지됩니다.
-- `annotationProcessorPaths`를 지정하면 javac는 classpath에서 processor를 찾지 않습니다. Lombok 같은 다른 annotation processor는 `annotationProcessorPaths`에 명시해야 합니다.
-- Spec이나 템플릿이 바뀌면 main 컴파일을 다시 수행해 record와 접근자를 갱신합니다. 바뀌지 않으면 Spec 컴파일을 건너뜁니다.
+- 이어서 컴파일된 Spec으로 템플릿을 검증하고 record와 접근자를 `target/generated-sources/konfig`에 생성한 뒤 compile source root에 추가합니다. 내용이 바뀐 파일만 다시 쓰고, 더 이상 생성되지 않는 파일은 지웁니다. 컴파일러 설정은 바꾸지 않으므로 다른 annotation processor 구성에 영향을 주지 않습니다.
+- Spec이나 템플릿이 바뀌지 않으면 Spec 컴파일을 건너뜁니다.
 - Maven이 JDK에서 실행되어야 합니다. Spec은 `maven.compiler.release`(없으면 `maven.compiler.source`/`target`)와 `project.build.sourceEncoding`으로 컴파일합니다.
 
 ## 빠른 시작
@@ -98,8 +99,8 @@ import io.github.emuggie.konfig.Konfig;
 
 @Konfig.Configuration
 public class AppSpec {
-    public Konfig.ValueObject<?> appConfig() {
-        Konfig.ValueObject.Builder<?> builder = Konfig.ValueObject.builder();
+    public KonfigLoader<?> appConfig() {
+        KonfigLoader.Builder<?> builder = Konfig.builder();
         builder.template("application.yaml");
         return builder.build();
     }
@@ -118,7 +119,9 @@ AppConfig config = AppSpec.appConfig()
 
 템플릿은 `.yaml`, `.yml`, `.json`, `.toml`, `.properties`, `.xml`, `.env` 파일을 지원합니다. 런타임 파일과 리소스는 YAML, JSON, TOML, XML, Properties 포맷을 지원하며 `.file(...)`과 `.resource(...)`가 확장자로 포맷을 선택합니다. TOML 문자열은 `builder.toml.string(...)`으로 전달할 수 있습니다. `.env` 템플릿은 `KEY=value` 형식이며 환경 변수 이름의 구분자를 속성 경로로 변환합니다. 예를 들어 `SERVER_HOST=localhost`는 `server.host` 필드가 됩니다. `env.prefix(...)`를 지정해도 템플릿 이름에서 prefix를 제거하지 않으며, 변수 치환은 수행하지 않습니다.
 
-APT를 사용하는 Spec의 각 설정 메서드는 `builder.template(path)`로 템플릿을 하나 이상 등록해야 합니다. 템플릿이 없는 설정은 컴파일 오류입니다.
+플러그인이 처리하는 Spec의 각 설정 메서드는 `builder.template(path)`로 템플릿을 하나 이상 등록해야 합니다. 템플릿이 없는 설정은 빌드 오류입니다.
+
+플러그인 없이도 `Konfig.builder(타입)`으로 직접 정의한 타입을 쓸 수 있습니다. 이때 템플릿 검증은 로더를 등록하거나 처음 로드할 때 수행합니다. 템플릿에서 타입을 생성하거나 빌드 시점에 검증하려면 플러그인이 필요합니다.
 
 ```java
 package com.example;
@@ -144,7 +147,7 @@ public class Application {
 
 생성 record와 접근자는 기본적으로 Spec의 하위 `konfig` 패키지에 만들어집니다. 다른 패키지에 만들려면 `@Konfig.Configuration(basePackage = "com.example.model")`처럼 지정합니다. 메서드에 붙인 `basePackage`는 그 메서드의 생성 record에만 적용되고 클래스에 붙인 값보다 우선합니다. 접근자는 Spec 클래스마다 하나이므로 클래스에 붙인 `basePackage`를 따릅니다.
 
-APT는 이 패키지에 Spec과 같은 이름의 접근자 클래스를 생성합니다. 예를 들어 `com.example.AppSpec`에는 `com.example.konfig.AppSpec`이 생성됩니다. 중첩 Spec은 바깥 클래스 이름을 이어 붙입니다(`Outer.InnerSpec` → `OuterInnerSpec`). 접근자 메서드는 Spec 메서드와 같은 이름의 정적 메서드이며, 타깃 타입이 지정된 `Konfig.ValueObject<T>`를 반환합니다.
+플러그인은 이 패키지에 Spec과 같은 이름의 접근자 클래스를 생성합니다. 예를 들어 `com.example.AppSpec`에는 `com.example.konfig.AppSpec`이 생성됩니다. 중첩 Spec은 바깥 클래스 이름을 이어 붙입니다(`Outer.InnerSpec` → `OuterInnerSpec`). 접근자 메서드는 Spec 메서드와 같은 이름의 정적 메서드이며, 타깃 타입이 지정된 `KonfigLoader<T>`를 반환합니다.
 
 ```java
 package com.example.konfig;
@@ -152,9 +155,9 @@ package com.example.konfig;
 public final class AppSpec {
     private static final com.example.AppSpec SPEC = new com.example.AppSpec();
 
-    public static io.github.emuggie.konfig.Konfig.ValueObject<com.example.konfig.AppConfig> appConfig()
+    public static io.github.emuggie.konfig.KonfigLoader<com.example.konfig.AppConfig> appConfig()
             throws java.io.IOException, java.lang.ReflectiveOperationException {
-        return io.github.emuggie.konfig.Konfig.valueObject(
+        return io.github.emuggie.konfig.Konfig.getLoader(
                 com.example.AppSpec.class, "appConfig", com.example.konfig.AppConfig.class,
                 SPEC.appConfig(), true);
     }
@@ -164,17 +167,17 @@ public final class AppSpec {
 - 런타임 코드는 Spec을 문자열이나 패키지 스캔이 아니라 클래스 참조로 가리키므로, Spec이나 메서드가 없으면 컴파일 오류가 납니다. 의존 라이브러리의 접근자도 라이브러리 JAR에 함께 포함됩니다.
 - 생성 접근자는 Spec 인스턴스를 정적 필드에 한 번 저장하고, Spec 메서드를 직접 호출합니다. 따라서 IDE에서 생성 접근자와 Spec 메서드 사이의 사용 위치를 찾을 수 있고, 메서드 시그니처가 바뀌면 컴파일 오류로 드러납니다. 정적 Spec 메서드는 인스턴스 필드 없이 직접 호출합니다.
 - 접근자가 전달한 설정 정의는 레지스트리에 등록됩니다. 등록 시 타깃 클래스 존재 여부와 템플릿 호환성(사용자가 클래스를 지정한 경우)을 검사하고, 이후에는 최초 등록된 설정 정의를 재사용합니다.
-- 기동 시 일괄 검증이 필요하면 `Konfig.register(AppSpec.class, ...)`를 호출합니다. 플러그인 없이 사용할 때도 `Konfig.register`와 `Konfig.valueObject`를 직접 호출하면 됩니다.
+- 기동 시 일괄 검증이 필요하면 `Konfig.register(AppSpec.class, ...)`를 호출합니다. 플러그인 없이 사용할 때도 `Konfig.register`와 `Konfig.getLoader`를 직접 호출하면 됩니다.
 - `@Konfig.Configuration`이 없는 클래스는 등록할 수 없습니다.
 - 레지스트리는 설정 정의만 재사용합니다. `build()`는 호출할 때마다 소스에서 값을 다시 읽으며, 로드 결과는 캐싱하지 않습니다.
 
-접근자가 반환하는 `ValueObject`는 불변입니다. `.file(...)`, `.resource(...)`, `.env()`는 소스를 추가한 복사본을 반환하고, `.build()`는 값을 적용한 뒤 Jakarta Bean Validation을 실행해 설정 객체를 반환합니다.
+접근자가 반환하는 `KonfigLoader`는 불변입니다. `.file(...)`, `.resource(...)`, `.env()`는 소스를 추가한 복사본을 반환하고, `.build()`는 값을 적용한 뒤 Jakarta Bean Validation을 실행해 설정 객체를 반환합니다.
 
 템플릿은 앱 설정의 계약입니다. 앱이 읽는 모든 키는 필수 여부와 관계없이 템플릿에 선언되어야 하며, 환경 변수만 읽는 설정도 `.env` 템플릿을 지정해야 합니다. 템플릿은 키별 타입과 선언된 입력 포맷도 정합니다. JSON 템플릿에 선언된 키의 값은 JSON source에서 와야 하며, 같은 키의 YAML 값은 타입과 내용이 맞더라도 `.build()`에서 거부됩니다. 키가 없거나 값 타입이 맞지 않는 경우도 예외가 발생합니다.
 
 템플릿 값은 초기값으로도 쓰입니다. `build()`는 템플릿 값을 먼저 적용한 뒤 추가한 source 순서대로 덮어씁니다. 타입 키워드(`DateTime`, `Date`, `Time`, `Instant`)와 `null`은 초기값을 두지 않는다는 뜻이라 적용하지 않습니다. 템플릿이 채운 컬렉션은 이후 source가 통째로 교체할 수 있으며, Map 필드의 템플릿 예시 엔트리는 source의 엔트리와 합쳐집니다. 생성 record에서 `null`로 선언한 키는 `String` 타입이 됩니다.
 
-키 어노테이션이 없는 필드의 키는 전체 템플릿 중 한 곳에만 선언해야 합니다. 템플릿 파일만 보고 값이 어디서 오는지 알 수 있게 하기 위해서입니다. 같은 값 키가 여러 템플릿에 있으면 annotation processor와 런타임 등록 시 오류가 발생합니다. 객체 키는 하위 키가 겹치지 않으면 여러 템플릿에 나눠 선언할 수 있으며 하나의 객체로 합쳐집니다. 같은 키를 한 템플릿은 객체로, 다른 템플릿은 값으로 선언하면 오류입니다.
+키 어노테이션이 없는 필드의 키는 전체 템플릿 중 한 곳에만 선언해야 합니다. 템플릿 파일만 보고 값이 어디서 오는지 알 수 있게 하기 위해서입니다. 같은 값 키가 여러 템플릿에 있으면 빌드 시 생성 단계와 런타임 등록 시 오류가 발생합니다. 객체 키는 하위 키가 겹치지 않으면 여러 템플릿에 나눠 선언할 수 있으며 하나의 객체로 합쳐집니다. 같은 키를 한 템플릿은 객체로, 다른 템플릿은 값으로 선언하면 오류입니다.
 
 ### 필드 키 어노테이션
 
@@ -196,9 +199,9 @@ record Server(
 
 - 어노테이션: `@Konfig.Json`, `@Konfig.Yaml`, `@Konfig.Toml`, `@Konfig.Xml`, `@Konfig.Properties`, `@Konfig.SystemEnv`. 한 필드에는 하나만 붙일 수 있습니다.
 - 어노테이션 필드는 지정한 포맷의 source에서만 값을 받습니다. 키는 같은 포맷의 템플릿에 선언되어 있어야 합니다.
-- 키는 `name` → 어노테이션 `converter` → ValueObject의 포맷별 converter 순서로 정합니다. `name`을 생략하면 필드 이름을 converter로 바꾼 키를 씁니다.
+- 키는 `name` → 어노테이션 `locator` → KonfigLoader의 포맷별 locator 순서로 정합니다. `name`을 생략하면 locator로 키를 찾습니다(아래 "키 탐색: Locator").
 - `relative`(기본값 `true`)이면 필드를 담은 객체의 경로 기준, `false`이면 템플릿 루트 기준 경로입니다. 키에 `.`이 포함되면 남은 경로 전체를 하나의 키로 먼저 찾고, 없으면 첫 `.` 앞 세그먼트로 내려가 같은 규칙을 반복합니다.
-- `@Konfig.SystemEnv`는 `env.prefix(...)`를 적용하지 않습니다. 이름은 `.env` 템플릿에 같은 이름으로 선언되어 있어야 합니다.
+- `@Konfig.SystemEnv`는 `env.prefix(...)`를 적용하지 않습니다. 이름은 `.env` 템플릿에 같은 이름으로 선언되어 있어야 합니다. 환경 변수에는 `locator` 속성이 없습니다.
 - 여러 필드를 같은 키에 묶을 수 있으며, 같은 키를 여러 템플릿에 선언한 경우에도 그 키에 묶인 필드가 모두 어노테이션을 가지면 허용됩니다.
 - 상위 객체 키는 템플릿에 없어도 됩니다. 컬렉션 원소 타입 안의 필드에는 아직 어노테이션을 쓸 수 없습니다.
 
@@ -209,8 +212,8 @@ record Server(
 | 포맷 | 인터페이스 | 받는 값 |
 | --- | --- | --- |
 | JSON | `JsonDeserializer<T>` | Jackson `JsonNode` |
-| YAML | `YamlDeserializer<T>` | SnakeYAML이 읽은 Java 값 |
-| TOML | `TomlDeserializer<T>` | tomlj 값(`TomlTable`, `TomlArray`, 스칼라) |
+| YAML | `YamlDeserializer<T>` | Jackson `JsonNode` |
+| TOML | `TomlDeserializer<T>` | Jackson `JsonNode` |
 | XML | `XmlDeserializer<T>` | `org.w3c.dom.Element` |
 | Properties | `PropertiesDeserializer<T>` | `String` 또는 하위 키로 만든 Map/List |
 | 환경 변수 | `SystemEnvDeserializer<T>` | `String` |
@@ -227,7 +230,24 @@ record PaymentConfig(@Konfig.Json(deserializer = DurationDeserializer.class) Dur
 }
 ```
 
-deserializer의 `T`가 필드 타입과 맞지 않으면 호환성 검사에서 오류가 발생합니다. deserializer를 지정한 필드는 객체 타입이어도 되고, 템플릿 키가 객체여도 됩니다. deserializer와 converter 구현은 `INSTANCE` 정적 필드나 인자 없는 생성자를 가져야 합니다.
+포맷 전체의 기본 deserializer는 `builder.json.setDeserializer(...)`처럼 소스 그룹에서 바꿀 수 있습니다. 어노테이션에서 deserializer를 지정하지 않은 필드(기본값 `InheritDeserializer`)에 적용되며, 결과가 필드 타입이 아니면 기본 변환을 거칩니다. 적용 순서는 어노테이션 deserializer → 소스 그룹 deserializer → 기본 deserializer입니다. 어노테이션에 `JsonDefaultDeserializer` 같은 기본 구현을 명시하면 소스 그룹 설정과 무관하게 기본 구현을 씁니다.
+
+```java
+builder.json.setDeserializer(node -> node.isTextual()
+        ? node.asText().trim()
+        : JsonDefaultDeserializer.INSTANCE.deserialize(node));
+```
+
+전역 기본값은 `Konfig.Settings`에서 바꿀 수 있습니다. Builder는 생성될 때 전역 설정을 복사하므로, 기동 초기에 설정해 두면 이후 만들어지는 모든 로더에 적용됩니다.
+
+```java
+Konfig.Settings.json.setLocator(KebabCaseLocator.INSTANCE);
+Konfig.Settings.systemEnv.setDelimiter("__");
+```
+
+소스 그룹(`property`, `env`, `json`, `yaml`, `toml`, `xml`)의 설정 메서드는 `setLocator`, `setDeserializer`, `setDelimiter`(Properties, 환경 변수)입니다.
+
+deserializer의 `T`가 필드 타입과 맞지 않으면 호환성 검사에서 오류가 발생합니다. deserializer를 지정한 필드는 객체 타입이어도 되고, 템플릿 키가 객체여도 됩니다. deserializer와 locator 구현은 `INSTANCE` 정적 필드나 인자 없는 생성자를 가져야 합니다.
 
 ## 설정 소스
 
@@ -258,33 +278,53 @@ JSON, YAML, XML 설정은 `string(...)`에 직접 전달할 수 있으며, 파�
 
 호출 순서는 소스 적용 순서에도 반영됩니다. 따라서 `builder.env.all().none()`은 환경 변수를 읽은 뒤 그 적용을 취소합니다.
 
-## 속성명 변환
+## 키 탐색: Locator
 
-Properties는 기본 구분자로 `.`을 사용하고, 환경 변수는 `_`를 사용합니다. 두 소스의 구분자와 이름 변환기는 변경할 수 있습니다.
+Properties는 기본 구분자로 `.`을 사용하고, 환경 변수는 `_`를 사용합니다. 두 소스의 구분자는 변경할 수 있습니다. 구분자는 엔진이 경로 조각을 이을 때만 쓰며, locator는 구분자를 다루지 않습니다.
 
 ```java
 builder.property
-        .delimiter("/")
+        .setDelimiter("/")
         .file("config/application.properties");
 
 builder.env
-        .delimiter("_")
+        .setDelimiter("_")
         .prefix("APP");
 ```
 
-키는 항상 속성 이름에서 템플릿 키 방향으로 계산하고, 템플릿과 source에서 그 키를 그대로 찾습니다. JSON과 YAML은 기본적으로 파일의 키와 POJO 속성명이 정확히 일치해야 합니다. camelCase 속성을 kebab-case 키로 읽으려면 변환기를 명시합니다. 이때 템플릿에 적힌 철자(예: `service-name`)만 인정하며 `service_name` 같은 다른 표기는 거부됩니다.
+locator는 필드의 Java 속성 경로(예: `server.listen.port`)로 템플릿과 source에서 노드를 찾습니다. 같은 locator를 템플릿에 적용해 노드가 찾히면 선언된 필드이고, source에 적용해 찾은 노드를 deserializer에 넘깁니다.
+
+| 포맷 | 인터페이스 | 형태 |
+| --- | --- | --- |
+| JSON, YAML, TOML | `JsonLocator`, `YamlLocator`, `TomlLocator` | `JsonNode locate(String propertyPath, JsonNode root)` |
+| XML | `XmlLocator` | `Element locate(String propertyPath, Element root)` |
+| Properties | `PropertiesLocator` | `String locate(String propertyPath, Map<String, String> properties)` — 값이 아니라 키를 반환 |
+
+못 찾으면 `null`을 반환합니다. 기준 노드는 항상 문서 루트입니다.
+
+이름 규칙만 바꾸는 경우는 `NamingLocator`를 씁니다. 필드 이름 한 조각만 바꾸면 경로 조각 분리와 연결은 엔진이 합니다. 기본 제공 구현은 `ExactLocator`(기본값), `KebabCaseLocator`(`serviceName` → `service-name`), `UpperSnakeCaseLocator`(환경 변수 기본값)이며, `NamingLocator.of(name -> ...)`로 직접 만들 수 있습니다. 이때 템플릿에 적힌 철자만 인정하며 다른 표기는 거부됩니다.
 
 ```java
-import io.github.emuggie.konfig.converter.CamelCasePropertyNameConverter;
-
 builder.json
-        .converter(CamelCasePropertyNameConverter.INSTANCE)
+        .setLocator(KebabCaseLocator.INSTANCE)
         .file("config/application.json");
+
+record AppConfig(
+        @Konfig.Json(locator = LegacyPort.class) int port) {
+}
+
+final class LegacyPort implements JsonLocator {
+    @Override
+    public JsonNode locate(String propertyPath, JsonNode root) {
+        JsonNode node = root.at("/legacy/server/port");
+        return node.isMissingNode() ? null : node;
+    }
+}
 ```
 
-같은 변환기는 `builder.yaml.converter(...)`에도 사용할 수 있습니다. XML은 기본 속성명 변환기를 사용하며, XML, YAML, JSON에는 구분자 설정이 없습니다.
-
-사용자 정의 변환기는 `PropertyNameConverter`(`toPropertyKey`: 속성 이름 → 키) 또는 `SystemEnvNameConverter`를 구현하고 소스의 `converter(...)`에 전달합니다. `.env` 템플릿에는 prefix 없는 이름을 선언하며, `env.prefix(...)`는 실행 시에만 붙습니다.
+- 사용자 locator는 템플릿과 source에서 같은 위치를 가리켜야 합니다. source 키가 템플릿에 선언됐는지는 템플릿에서 찾은 위치를 기준으로 검증합니다.
+- 컬렉션 원소 안의 필드 이름에는 `NamingLocator`의 이름 규칙만 적용됩니다. 사용자 locator를 포맷 전체에 설정하면 원소 안 필드는 이름 그대로 찾습니다.
+- 환경 변수는 이름 규칙(`env.setLocator(NamingLocator)`)과 구분자만 설정합니다. 기본값 `UpperSnakeCaseLocator`는 `server.maxConnections`를 `SERVER_MAX_CONNECTIONS`로 바꿉니다. 특정 변수는 `@Konfig.SystemEnv(name = "...")`로 지정합니다. `.env` 템플릿에는 prefix 없는 이름을 선언하며, `env.prefix(...)`는 실행 시 이름 앞에 그대로 붙습니다.
 
 ## Jakarta Bean Validation
 
@@ -299,8 +339,8 @@ import jakarta.validation.constraints.NotBlank;
 
 @Konfig.Configuration
 public class AppSpec {
-    public Konfig.ValueObject<AppConfig> appConfig() {
-        Konfig.ValueObject.Builder<AppConfig> builder = Konfig.ValueObject.builder(AppConfig.class);
+    public KonfigLoader<AppConfig> appConfig() {
+        KonfigLoader.Builder<AppConfig> builder = Konfig.builder(AppConfig.class);
         builder.template("application.yaml");
         return builder.build();
     }
@@ -317,7 +357,7 @@ class Application {
 }
 ```
 
-Konfig runtime에는 Jakarta Validation API와 Hibernate Validator가 포함됩니다. 다른 구현체나 설정을 사용해야 하면 `builder.validator(validator)`로 Validator를 전달해 기본 validator를 대체할 수 있습니다.
+Konfig runtime에는 Jakarta Validation API와 Hibernate Validator가 포함됩니다. 다른 구현체나 설정을 사용해야 하면 `builder.setValidator(validator)`로 Validator를 전달해 기본 validator를 대체할 수 있습니다.
 
 ## 타입과 컬렉션
 

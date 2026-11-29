@@ -1,23 +1,21 @@
 package io.github.emuggie.konfig;
 
 import com.fasterxml.jackson.databind.JsonNode;
-import io.github.emuggie.konfig.configuration.JsonConfiguration;
-import io.github.emuggie.konfig.configuration.PropertiesConfiguration;
-import io.github.emuggie.konfig.configuration.SystemEnvConfiguration;
-import io.github.emuggie.konfig.configuration.TomlConfiguration;
-import io.github.emuggie.konfig.configuration.XmlConfiguration;
-import io.github.emuggie.konfig.configuration.YamlConfiguration;
-import io.github.emuggie.konfig.converter.PropertyNameConverter;
-import io.github.emuggie.konfig.converter.SystemEnvNameConverter;
 import io.github.emuggie.konfig.deserializer.JsonDefaultDeserializer;
 import io.github.emuggie.konfig.deserializer.JsonDeserializer;
 import io.github.emuggie.konfig.deserializer.PropertiesDeserializer;
 import io.github.emuggie.konfig.deserializer.SystemEnvDeserializer;
-import io.github.emuggie.konfig.deserializer.TomlDefaultDeserializer;
 import io.github.emuggie.konfig.deserializer.TomlDeserializer;
 import io.github.emuggie.konfig.deserializer.XmlDefaultDeserializer;
 import io.github.emuggie.konfig.deserializer.XmlDeserializer;
 import io.github.emuggie.konfig.deserializer.YamlDeserializer;
+import io.github.emuggie.konfig.locator.JsonLocator;
+import io.github.emuggie.konfig.locator.NamingLocator;
+import io.github.emuggie.konfig.locator.PropertiesLocator;
+import io.github.emuggie.konfig.locator.TomlLocator;
+import io.github.emuggie.konfig.locator.XmlLocator;
+import io.github.emuggie.konfig.locator.YamlLocator;
+import io.github.emuggie.konfig.schema.TemplateDocument;
 import io.github.emuggie.konfig.schema.TemplateSchema;
 import java.lang.reflect.Array;
 import java.lang.reflect.Field;
@@ -40,29 +38,18 @@ final class KonfigEngine {
     static final String ENV = TemplateSchemaParser.ENV;
     static final List<String> STRUCTURED_FORMATS = List.of("YAML", "JSON", "TOML", "XML", "PROPERTIES");
 
-    private final SystemEnvConfiguration systemEnv;
-    private final PropertiesConfiguration properties;
-    private final YamlConfiguration yaml;
-    private final XmlConfiguration xml;
-    private final JsonConfiguration json;
-    private final TomlConfiguration toml;
+    private final KonfigSettings settings;
 
-    KonfigEngine(
-            SystemEnvConfiguration systemEnv,
-            PropertiesConfiguration properties,
-            YamlConfiguration yaml,
-            XmlConfiguration xml,
-            JsonConfiguration json,
-            TomlConfiguration toml) {
-        this.systemEnv = systemEnv;
-        this.properties = properties;
-        this.yaml = yaml;
-        this.xml = xml;
-        this.json = json;
-        this.toml = toml;
+    KonfigEngine(KonfigSettings settings) {
+        this.settings = settings;
     }
 
-    record Binding(List<Field> path, String propertyPath, FieldKey key, Map<String, String> keys) {
+    record Binding(
+            List<Field> path,
+            String propertyPath,
+            FieldKey key,
+            Map<String, String> keys,
+            Map<String, Object> locators) {
 
         Field field() {
             return path.getLast();
@@ -80,10 +67,19 @@ final class KonfigEngine {
             return keys.get(format);
         }
 
+        Object locator(String format) {
+            return locators.get(format);
+        }
+
+        String describeKey(String format) {
+            String formatKey = keys.get(format);
+            return formatKey == null ? propertyPath : formatKey;
+        }
+
         boolean accepts(String format, TemplateSchema schema) {
             String formatKey = keys.get(format);
             if (formatKey == null) {
-                return false;
+                return locators.containsKey(format) && schema.isEmpty();
             }
             return explicit() || schema.isEmpty() || declares(schema, format, formatKey);
         }
@@ -96,14 +92,19 @@ final class KonfigEngine {
         return TemplatePath.resolve(schema.formatRoots().get(format), key) != null;
     }
 
-    List<Binding> bindings(Class<?> clazz) {
+    List<Binding> bindings(Class<?> clazz, TemplateSchema schema) {
         List<Binding> bindings = new ArrayList<>();
-        collectBindings(clazz, "", new ArrayList<>(), new HashSet<>(), bindings);
+        collectBindings(clazz, "", new ArrayList<>(), new HashSet<>(), schema, bindings);
         return bindings;
     }
 
     private void collectBindings(
-            Class<?> type, String propertyPath, List<Field> path, Set<Class<?>> visiting, List<Binding> bindings) {
+            Class<?> type,
+            String propertyPath,
+            List<Field> path,
+            Set<Class<?>> visiting,
+            TemplateSchema schema,
+            List<Binding> bindings) {
         if (!visiting.add(type)) {
             throw new IllegalArgumentException("Cyclic property type " + type.getName() + " at " + propertyPath);
         }
@@ -111,84 +112,125 @@ final class KonfigEngine {
             path.add(field);
             FieldKey key = FieldKey.of(field);
             String childPath = propertyPath.isEmpty() ? field.getName() : propertyPath + "." + field.getName();
+            if (key != null && !key.customDeserializer() && !isLeaf(field.getType())) {
+                throw new IllegalArgumentException(objectAnnotationMessage(field));
+            }
             if (isLeaf(field.getType()) || (key != null && key.customDeserializer())) {
-                bindings.add(new Binding(List.copyOf(path), childPath, key, keysOf(key, field, propertyPath)));
+                Map<String, Object> locators = new LinkedHashMap<>();
+                Map<String, String> keys = keysOf(key, field, propertyPath, schema, locators);
+                bindings.add(new Binding(List.copyOf(path), childPath, key, keys, locators));
             } else if (key == null) {
-                collectBindings(field.getType(), childPath, path, visiting, bindings);
+                collectBindings(field.getType(), childPath, path, visiting, schema, bindings);
             }
             path.removeLast();
         }
         visiting.remove(type);
     }
 
-    private Map<String, String> keysOf(FieldKey key, Field field, String parentPath) {
-        if (key != null) {
-            return Map.of(key.format(), annotatedKey(key, field, parentPath));
-        }
+    static String objectAnnotationMessage(Field field) {
+        return "Key annotation on " + field.getDeclaringClass().getName() + "." + field.getName()
+                + " must be placed on a value field, or declare a deserializer for the object";
+    }
+
+    private Map<String, String> keysOf(
+            FieldKey key, Field field, String parentPath, TemplateSchema schema, Map<String, Object> locators) {
         String propertyPath = parentPath.isEmpty() ? field.getName() : parentPath + "." + field.getName();
         Map<String, String> keys = new LinkedHashMap<>();
-        for (String format : STRUCTURED_FORMATS) {
-            keys.put(format, toTemplateKey(format, propertyPath));
+        if (key == null) {
+            for (String format : STRUCTURED_FORMATS) {
+                Object locator = settings.locator(format);
+                if (locator instanceof NamingLocator naming) {
+                    keys.put(format, naming.key(propertyPath));
+                } else {
+                    locators.put(format, locator);
+                    putIfPresent(keys, format, resolve(schema, format, propertyPath, locator));
+                }
+            }
+            keys.put(ENV, environmentName("", propertyPath));
+            return keys;
         }
-        keys.put(ENV, environmentName("", propertyPath));
+        String format = key.format();
+        if (key.environment()) {
+            keys.put(ENV, key.namedExplicitly() ? key.name() : environmentName("", propertyPath));
+            return keys;
+        }
+        Object locator = key.ownLocator() ? key.locatorInstance() : settings.locator(format);
+        if (!key.namedExplicitly() && !(locator instanceof NamingLocator)) {
+            locators.put(format, locator);
+            putIfPresent(keys, format, resolve(schema, format, propertyPath, locator));
+            return keys;
+        }
+        String ownKey = key.namedExplicitly() ? key.name() : ((NamingLocator) locator).name(field.getName());
+        keys.put(format, !key.relative() || parentPath.isEmpty()
+                ? ownKey
+                : toTemplateKey(format, parentPath) + "." + ownKey);
         return keys;
     }
 
-    String annotatedKey(FieldKey key, Field field, String parentPropertyName) {
-        if (key.environment()) {
-            if (key.namedExplicitly()) {
-                return key.name();
+    private static void putIfPresent(Map<String, String> keys, String format, String key) {
+        if (key != null) {
+            keys.put(format, key);
+        }
+    }
+
+    private static String resolve(TemplateSchema schema, String format, String propertyPath, Object locator) {
+        for (TemplateDocument document : schema.documents(format)) {
+            String key = switch (format) {
+                case "XML" -> {
+                    Element root = (Element) document.root();
+                    yield NativeNodes.pathOf(root, ((XmlLocator) locator).locate(propertyPath, root));
+                }
+                case "PROPERTIES" -> {
+                    @SuppressWarnings("unchecked")
+                    Map<String, String> properties = (Map<String, String>) document.root();
+                    yield ((PropertiesLocator) locator).locate(propertyPath, properties);
+                }
+                default -> {
+                    JsonNode root = (JsonNode) document.root();
+                    yield NativeNodes.pathOf(root, locateTree(format, locator, propertyPath, root));
+                }
+            };
+            if (key != null && !key.isEmpty()) {
+                return key;
             }
-            String delimiter = systemEnv.delimiter();
-            String path = parentPropertyName.isEmpty()
-                    ? field.getName()
-                    : parentPropertyName.replace(".", delimiter) + delimiter + field.getName();
-            SystemEnvNameConverter converter = key.customConverter()
-                    ? key.systemEnvNameConverter()
-                    : systemEnv.converter();
-            return converter.toSystemEnvName(path, delimiter);
         }
-        String ownKey;
-        if (key.namedExplicitly()) {
-            ownKey = key.name();
-        } else if (key.customConverter()) {
-            ownKey = key.propertyNameConverter().toPropertyKey(field.getName(), ".");
-        } else {
-            ownKey = toTemplateKey(key.format(), field.getName());
+        return null;
+    }
+
+    private static JsonNode locateTree(String format, Object locator, String propertyPath, JsonNode root) {
+        return switch (format) {
+            case "JSON" -> ((JsonLocator) locator).locate(propertyPath, root);
+            case "YAML" -> ((YamlLocator) locator).locate(propertyPath, root);
+            default -> ((TomlLocator) locator).locate(propertyPath, root);
+        };
+    }
+
+    private static Object locateSource(String format, Object locator, String propertyPath, Object root) {
+        if ("XML".equals(format)) {
+            return ((XmlLocator) locator).locate(propertyPath, (Element) root);
         }
-        if (!key.relative() || parentPropertyName.isEmpty()) {
-            return ownKey;
-        }
-        return toTemplateKey(key.format(), parentPropertyName) + "." + ownKey;
+        return locateTree(format, locator, propertyPath, (JsonNode) root);
     }
 
     String toTemplateKey(String format, String propertyName) {
-        return propertyName.isEmpty() ? propertyName : converterOf(format).toPropertyKey(propertyName, ".");
+        if (propertyName.isEmpty()) {
+            return propertyName;
+        }
+        return settings.locator(format) instanceof NamingLocator naming ? naming.key(propertyName) : propertyName;
     }
 
     String environmentName(String prefix, String propertyPath) {
-        String delimiter = systemEnv.delimiter();
-        String path = delimiter.isEmpty() ? propertyPath : propertyPath.replace(".", delimiter);
-        return systemEnv.toSystemEnvName(prefix.isEmpty() ? path : prefix + delimiter + path);
-    }
-
-    private PropertyNameConverter converterOf(String format) {
-        return switch (format) {
-            case "YAML" -> yaml.converter();
-            case "JSON" -> json.converter();
-            case "TOML" -> toml.converter();
-            case "XML" -> xml.converter();
-            case "PROPERTIES" -> properties.converter();
-            default -> throw new IllegalArgumentException("Unsupported format " + format);
-        };
+        String name = settings.toSystemEnvName(propertyPath);
+        return prefix.isEmpty() ? name : prefix + settings.environmentDelimiter() + name;
     }
 
     ValueConverter valueConverter(String format) {
         if (ENV.equals(format)) {
             return new ValueConverter(UnaryOperator.identity());
         }
-        PropertyNameConverter converter = converterOf(format);
-        return new ValueConverter(name -> converter.toPropertyKey(name, "."));
+        return settings.locator(format) instanceof NamingLocator naming
+                ? new ValueConverter(naming::name)
+                : new ValueConverter(UnaryOperator.identity());
     }
 
     void applyStructured(
@@ -197,7 +239,7 @@ final class KonfigEngine {
             StructuredConfigurationLoader.SourceDocument document,
             TemplateSchema schema,
             Map<List<Field>, Object> values) {
-        List<Binding> bindings = bindings(clazz);
+        List<Binding> bindings = bindings(clazz, schema);
         TemplateValueValidator.Exemptions exemptions = exemptions(bindings, format, schema);
         document.values().forEach((key, value) ->
                 TemplateValueValidator.validate(schema, format, key, value, exemptions));
@@ -206,12 +248,15 @@ final class KonfigEngine {
                 continue;
             }
             String key = binding.key(format);
-            if (!hasValueAt(document.values().keySet(), key)) {
+            if (key != null && !hasValueAt(document.values().keySet(), key)) {
                 continue;
             }
-            Object node = NativeNodes.find(document.root(), key);
-            if (node != NativeNodes.MISSING) {
-                put(values, binding, fieldValue(binding, format, key, node));
+            Object locator = binding.locator(format);
+            Object node = locator == null
+                    ? NativeNodes.find(document.root(), key)
+                    : locateSource(format, locator, binding.propertyPath(), document.root());
+            if (node != null && node != NativeNodes.MISSING) {
+                put(values, binding, fieldValue(binding, format, binding.describeKey(format), node));
             }
         }
     }
@@ -220,21 +265,26 @@ final class KonfigEngine {
             Class<?> clazz, java.util.Properties loaded, TemplateSchema schema, Map<List<Field>, Object> values) {
         Map<String, String> source = new LinkedHashMap<>();
         loaded.stringPropertyNames().forEach(name -> source.put(
-                TemplateSchemaParser.normalizePropertyName(name, properties.delimiter()), loaded.getProperty(name)));
+                TemplateSchemaParser.normalizePropertyName(name, settings.propertiesDelimiter()), loaded.getProperty(name)));
         applyProperties(clazz, source, schema, values);
     }
 
     private void applyProperties(
             Class<?> clazz, Map<String, String> source, TemplateSchema schema, Map<List<Field>, Object> values) {
         String format = "PROPERTIES";
-        List<Binding> bindings = bindings(clazz);
+        List<Binding> bindings = bindings(clazz, schema);
         TemplateValueValidator.Exemptions exemptions = exemptions(bindings, format, schema);
         source.forEach((key, value) -> TemplateValueValidator.validate(schema, format, key, value, exemptions));
         for (Binding binding : bindings) {
             if (!binding.accepts(format, schema)) {
                 continue;
             }
-            String key = binding.key(format);
+            String key = binding.locator(format) instanceof PropertiesLocator locator
+                    ? locator.locate(binding.propertyPath(), source)
+                    : binding.key(format);
+            if (key == null) {
+                continue;
+            }
             Object node = propertiesNode(source, key);
             if (node != null) {
                 put(values, binding, fieldValue(binding, format, key, node));
@@ -248,7 +298,7 @@ final class KonfigEngine {
             String prefix,
             TemplateSchema schema,
             Map<List<Field>, Object> values) {
-        for (Binding binding : bindings(clazz)) {
+        for (Binding binding : bindings(clazz, schema)) {
             if (!binding.accepts(ENV, schema)) {
                 continue;
             }
@@ -272,10 +322,14 @@ final class KonfigEngine {
             if (!binding.accepts(format, schema)) {
                 continue;
             }
+            String key = binding.key(format);
+            if (key == null) {
+                continue;
+            }
             if (binding.custom()) {
-                customKeys.add(binding.key(format));
+                customKeys.add(key);
             } else if (isMapField(binding.field())) {
-                mapKeys.add(binding.key(format));
+                mapKeys.add(key);
             }
         }
         return new TemplateValueValidator.Exemptions(mapKeys, customKeys);
@@ -307,7 +361,7 @@ final class KonfigEngine {
             return environment.get(name);
         }
         Field field = binding.field();
-        String delimiter = systemEnv.delimiter();
+        String delimiter = settings.environmentDelimiter();
         if (isMapField(field)) {
             Map<String, Object> entries = new LinkedHashMap<>();
             String entryPrefix = name + delimiter;
@@ -353,8 +407,8 @@ final class KonfigEngine {
         if (!binding.explicit()) {
             return environmentName(prefix, binding.propertyPath() + "." + suffix);
         }
-        String delimiter = systemEnv.delimiter();
-        return name + delimiter + systemEnv.toSystemEnvName(suffix.replace(".", delimiter));
+        String delimiter = settings.environmentDelimiter();
+        return name + delimiter + settings.toSystemEnvName(suffix);
     }
 
     private static List<String> itemPaths(Class<?> type) {
@@ -392,32 +446,47 @@ final class KonfigEngine {
 
     private Object fieldValue(Binding binding, String format, String key, Object node) {
         if (binding.custom()) {
-            return deserialize(binding, key, node);
+            return checkedValue(binding, invoke(binding.key().deserializerInstance(), binding.key().format(), key, node));
         }
-        Object value = switch (format) {
-            case "JSON" -> JsonDefaultDeserializer.INSTANCE.deserialize((JsonNode) node);
-            case "TOML" -> TomlDefaultDeserializer.INSTANCE.deserialize(node);
+        Object deserializer = binding.key() != null && binding.key().defaultDeserializer()
+                ? binding.key().deserializerInstance()
+                : formatDeserializer(format);
+        Object value = FieldKey.isDefaultDeserializer(deserializer.getClass())
+                ? defaultValue(format, node)
+                : invoke(deserializer, format, key, node);
+        Field field = binding.field();
+        if (value != null && boxed(field.getType()).isInstance(value) && !(value instanceof Map<?, ?>)
+                && !(value instanceof List<?>)) {
+            return value;
+        }
+        try {
+            return valueConverter(format).convert(value, field);
+        } catch (RuntimeException exception) {
+            throw new IllegalArgumentException("Unable to convert " + format + " value at key '" + key + "' to "
+                    + field.getType().getName() + ": " + exception.getMessage(), exception);
+        }
+    }
+
+    private Object formatDeserializer(String format) {
+        return settings.deserializer(format);
+    }
+
+    private static Object defaultValue(String format, Object node) {
+        return switch (format) {
+            case "JSON", "YAML", "TOML" -> JsonDefaultDeserializer.INSTANCE.deserialize((JsonNode) node);
             case "XML" -> node instanceof NativeNodes.RepeatedElements repeated
                     ? repeated.elements().stream().map(XmlDefaultDeserializer.INSTANCE::deserialize).toList()
                     : XmlDefaultDeserializer.INSTANCE.deserialize((Element) node);
             default -> node;
         };
-        try {
-            return valueConverter(format).convert(value, binding.field());
-        } catch (RuntimeException exception) {
-            throw new IllegalArgumentException("Unable to convert " + format + " value at key '" + key + "' to "
-                    + binding.field().getType().getName() + ": " + exception.getMessage(), exception);
-        }
     }
 
-    private Object deserialize(Binding binding, String key, Object node) {
-        Object deserializer = binding.key().deserializerInstance();
-        Object value;
+    private static Object invoke(Object deserializer, String format, String key, Object node) {
         try {
-            value = switch (deserializer) {
+            return switch (deserializer) {
                 case JsonDeserializer<?> jsonDeserializer -> jsonDeserializer.deserialize((JsonNode) node);
-                case YamlDeserializer<?> yamlDeserializer -> yamlDeserializer.deserialize(node);
-                case TomlDeserializer<?> tomlDeserializer -> tomlDeserializer.deserialize(node);
+                case YamlDeserializer<?> yamlDeserializer -> yamlDeserializer.deserialize((JsonNode) node);
+                case TomlDeserializer<?> tomlDeserializer -> tomlDeserializer.deserialize((JsonNode) node);
                 case XmlDeserializer<?> xmlDeserializer -> xmlDeserializer.deserialize(
                         node instanceof NativeNodes.RepeatedElements repeated ? repeated.parent() : (Element) node);
                 case PropertiesDeserializer<?> propertiesDeserializer -> propertiesDeserializer.deserialize(node);
@@ -427,17 +496,21 @@ final class KonfigEngine {
                         deserializer.getClass().getName() + " is not a Konfig deserializer");
             };
         } catch (RuntimeException exception) {
-            throw new IllegalArgumentException("Unable to deserialize " + binding.key().format() + " value at key '"
-                    + key + "' with " + deserializer.getClass().getName(), exception);
+            throw new IllegalArgumentException("Unable to deserialize " + format + " value at key '" + key
+                    + "' with " + deserializer.getClass().getName(), exception);
         }
+    }
+
+    private static Object checkedValue(Binding binding, Object value) {
         Field field = binding.field();
+        String deserializer = binding.key().deserializer().getName();
         if (value != null && !boxed(field.getType()).isInstance(value)) {
-            throw new IllegalArgumentException(deserializer.getClass().getName() + " returned "
-                    + value.getClass().getName() + " for " + field.getDeclaringClass().getName() + "."
-                    + field.getName() + " of type " + field.getType().getName());
+            throw new IllegalArgumentException(deserializer + " returned " + value.getClass().getName() + " for "
+                    + field.getDeclaringClass().getName() + "." + field.getName() + " of type "
+                    + field.getType().getName());
         }
         if (value == null && field.getType().isPrimitive()) {
-            throw new IllegalArgumentException(deserializer.getClass().getName() + " returned null for primitive "
+            throw new IllegalArgumentException(deserializer + " returned null for primitive "
                     + field.getDeclaringClass().getName() + "." + field.getName());
         }
         return value;

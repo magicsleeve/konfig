@@ -22,6 +22,7 @@ import javax.tools.JavaCompiler;
 import javax.tools.JavaFileObject;
 import javax.tools.StandardJavaFileManager;
 import javax.tools.ToolProvider;
+import io.github.emuggie.konfig.KonfigGenerator;
 import org.apache.maven.artifact.DependencyResolutionRequiredException;
 import org.apache.maven.plugin.AbstractMojo;
 import org.apache.maven.plugin.MojoExecutionException;
@@ -30,13 +31,11 @@ import org.apache.maven.project.MavenProject;
 
 public final class KonfigPrepareMojo extends AbstractMojo {
 
-    static final String SPECS_OUTPUT_PROPERTY = "konfig.specs.output";
-    static final String SPECS_CLASSPATH_PROPERTY = "konfig.specs.classpath";
-
     private MavenProject project;
     private File specSourceDirectory;
     private File specResourceDirectory;
     private File specOutputDirectory;
+    private File generatedSourceDirectory;
     private File stateDirectory;
     private String release;
     private String source;
@@ -72,15 +71,23 @@ public final class KonfigPrepareMojo extends AbstractMojo {
                 Files.writeString(fingerprintFile, fingerprint);
             }
 
-            List<String> processorClasspath = new ArrayList<>();
-            processorClasspath.add(specOutput.toString());
-            processorClasspath.addAll(classpath);
-            project.getProperties().setProperty(SPECS_OUTPUT_PROPERTY, specOutput.toString());
-            project.getProperties().setProperty(
-                    SPECS_CLASSPATH_PROPERTY, String.join(File.pathSeparator, processorClasspath));
+            generateSources(specOutput, classpath);
         } catch (DependencyResolutionRequiredException | IOException exception) {
             throw new MojoExecutionException("Unable to prepare Konfig Specs", exception);
         }
+    }
+
+    private void generateSources(Path specOutput, List<String> classpath) throws MojoFailureException {
+        Path generated = generatedSourceDirectory.toPath().toAbsolutePath();
+        List<Path> generationClasspath = classpath.stream().map(Path::of).toList();
+        try {
+            KonfigGenerator.generate(List.of(specOutput), generationClasspath, generated);
+        } catch (Exception exception) {
+            String message = exception.getMessage();
+            throw new MojoFailureException("Konfig generation failed: "
+                    + (message == null || message.isBlank() ? exception.getClass().getName() : message), exception);
+        }
+        project.addCompileSourceRoot(generated.toString());
     }
 
     private void compileSpecs(Path sources, Path specOutput, List<String> classpath)

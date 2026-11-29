@@ -10,14 +10,14 @@ class TomlSourcesTest {
 
     @Test
     void parsesNestedTomlTablesInTemplates() throws Exception {
-        var schema = Konfig.ValueObject.builder().template("templates/toml/server.toml").build().loadTemplateSchema();
+        var schema = Konfig.builder().template("templates/toml/server.toml").build().loadTemplateSchema();
 
         assertInstanceOf(TemplateObject.class, schema.root().fields().get("server"));
     }
 
     @Test
     void loadsNestedTomlTablesAndArrays() throws Exception {
-        Konfig.ValueObject.Builder<ServerConfig> builder = Konfig.ValueObject.builder(ServerConfig.class);
+        KonfigLoader.Builder<ServerConfig> builder = Konfig.builder(ServerConfig.class);
         builder.template("templates/toml/server.toml");
         builder.toml.string("""
                 [server]

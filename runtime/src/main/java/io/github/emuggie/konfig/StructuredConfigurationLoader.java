@@ -2,13 +2,20 @@ package io.github.emuggie.konfig;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.BooleanNode;
+import com.fasterxml.jackson.databind.node.IntNode;
+import com.fasterxml.jackson.databind.node.JsonNodeFactory;
+import com.fasterxml.jackson.databind.node.NullNode;
+import com.fasterxml.jackson.databind.node.NumericNode;
+import com.fasterxml.jackson.databind.node.TextNode;
+import com.fasterxml.jackson.databind.node.ValueNode;
+import com.fasterxml.jackson.dataformat.toml.TomlMapper;
+import com.fasterxml.jackson.dataformat.yaml.YAMLMapper;
 import io.github.emuggie.konfig.deserializer.JsonDefaultDeserializer;
-import io.github.emuggie.konfig.deserializer.TomlDefaultDeserializer;
 import io.github.emuggie.konfig.deserializer.XmlDefaultDeserializer;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.StringReader;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -20,21 +27,19 @@ import javax.xml.XMLConstants;
 import javax.xml.parsers.DocumentBuilder;
 import javax.xml.parsers.DocumentBuilderFactory;
 import javax.xml.parsers.ParserConfigurationException;
-import org.tomlj.Toml;
-import org.tomlj.TomlParseResult;
 import org.w3c.dom.Document;
 import org.w3c.dom.Element;
 import org.xml.sax.InputSource;
 import org.xml.sax.SAXException;
 import org.xml.sax.SAXParseException;
 import org.xml.sax.helpers.DefaultHandler;
-import org.yaml.snakeyaml.LoaderOptions;
-import org.yaml.snakeyaml.Yaml;
-import org.yaml.snakeyaml.constructor.SafeConstructor;
 
 final class StructuredConfigurationLoader {
 
     private static final ObjectMapper JSON_MAPPER = new ObjectMapper();
+    private static final ObjectMapper YAML_MAPPER = new YAMLMapper();
+    private static final ObjectMapper TOML_MAPPER = new TomlMapper();
+    private static final JsonNodeFactory DISTINCT_NODES = new DistinctNodeFactory();
 
     record SourceDocument(Object root, Map<String, Object> values) {
     }
@@ -53,28 +58,28 @@ final class StructuredConfigurationLoader {
         }
     }
 
-    static SourceDocument yaml(InputStream input) {
-        return yamlDocument(newYaml().load(input));
+    static SourceDocument yaml(InputStream input) throws IOException {
+        return treeDocument(readTree(YAML_MAPPER, input), "YAML");
     }
 
-    static SourceDocument yaml(String source) {
-        return yamlDocument(newYaml().load(Objects.requireNonNull(source, "source")));
+    static SourceDocument yaml(String source) throws IOException {
+        return treeDocument(readTree(YAML_MAPPER, Objects.requireNonNull(source, "source")), "YAML");
     }
 
     static SourceDocument json(InputStream input) throws IOException {
-        return jsonDocument(JSON_MAPPER.readTree(input));
+        return treeDocument(readTree(JSON_MAPPER, input), "JSON");
     }
 
     static SourceDocument json(String source) throws IOException {
-        return jsonDocument(JSON_MAPPER.readTree(Objects.requireNonNull(source, "source")));
+        return treeDocument(readTree(JSON_MAPPER, Objects.requireNonNull(source, "source")), "JSON");
     }
 
     static SourceDocument toml(InputStream input) throws IOException {
-        return tomlDocument(parseToml(new String(input.readAllBytes(), StandardCharsets.UTF_8)));
+        return treeDocument(readTree(TOML_MAPPER, input), "TOML");
     }
 
     static SourceDocument toml(String source) throws IOException {
-        return tomlDocument(parseToml(Objects.requireNonNull(source, "source")));
+        return treeDocument(readTree(TOML_MAPPER, Objects.requireNonNull(source, "source")), "TOML");
     }
 
     static SourceDocument xml(InputStream input) throws IOException {
@@ -86,21 +91,42 @@ final class StructuredConfigurationLoader {
                 "string"));
     }
 
-    static Map<String, Object> loadYamlTree(InputStream input) {
-        Object document = newYaml().load(input);
-        if (document == null) {
-            return Map.of();
+    static Object templateRoot(String format, byte[] content, String location) throws IOException {
+        return switch (format) {
+            case "JSON" -> distinctTree(JSON_MAPPER, content);
+            case "YAML" -> distinctTree(YAML_MAPPER, content);
+            case "TOML" -> distinctTree(TOML_MAPPER, content);
+            case "XML" -> parseXml(new InputSource(new java.io.ByteArrayInputStream(content)), location)
+                    .getDocumentElement();
+            default -> throw new IllegalArgumentException("Unsupported template format " + format);
+        };
+    }
+
+    static Map<String, Object> treeMap(Object root, String format) {
+        if (root instanceof JsonNode node) {
+            return treeMap(node, format);
         }
-        return rootMap(document, "YAML configuration root must be a mapping", "YAML configuration keys must be strings");
+        Object deserialized = XmlDefaultDeserializer.INSTANCE.deserialize((Element) root);
+        return deserialized instanceof Map<?, ?> mapping
+                ? normalizeTreeMap(mapping, "XML configuration keys must be strings")
+                : Map.of();
+    }
+
+    private static JsonNode distinctTree(ObjectMapper mapper, byte[] content) throws IOException {
+        JsonNode node = mapper.reader().with(DISTINCT_NODES).readTree(content);
+        return node == null || node.isMissingNode() || node.isNull() ? DISTINCT_NODES.objectNode() : node;
+    }
+
+    static Map<String, Object> loadYamlTree(InputStream input) throws IOException {
+        return treeMap(readTree(YAML_MAPPER, input), "YAML");
     }
 
     static Map<String, Object> loadJsonTree(InputStream input) throws IOException {
-        Object document = JSON_MAPPER.readValue(input, Object.class);
-        return rootMap(document, "JSON configuration root must be an object", "JSON configuration keys must be strings");
+        return treeMap(readTree(JSON_MAPPER, input), "JSON");
     }
 
     static Map<String, Object> loadTomlTree(InputStream input) throws IOException {
-        return tomlTree(parseToml(new String(input.readAllBytes(), StandardCharsets.UTF_8)));
+        return treeMap(readTree(TOML_MAPPER, input), "TOML");
     }
 
     static Map<String, Object> loadXmlTree(InputStream input, String location) throws IOException {
@@ -112,27 +138,28 @@ final class StructuredConfigurationLoader {
         return Map.of();
     }
 
-    private static SourceDocument yamlDocument(Object document) {
-        Map<String, Object> values = new LinkedHashMap<>();
-        if (document != null) {
-            flatten(rootMap(document, "YAML configuration root must be a mapping",
-                    "YAML configuration keys must be strings"), new ArrayList<>(), values);
-        }
-        return new SourceDocument(document == null ? Map.of() : document, values);
+    private static JsonNode readTree(ObjectMapper mapper, InputStream input) throws IOException {
+        JsonNode node = mapper.readTree(input);
+        return node == null || node.isMissingNode() || node.isNull() ? mapper.createObjectNode() : node;
     }
 
-    private static SourceDocument jsonDocument(JsonNode node) {
-        Object document = JsonDefaultDeserializer.INSTANCE.deserialize(node);
+    private static JsonNode readTree(ObjectMapper mapper, String source) throws IOException {
+        JsonNode node = mapper.readTree(source);
+        return node == null || node.isMissingNode() || node.isNull() ? mapper.createObjectNode() : node;
+    }
+
+    private static SourceDocument treeDocument(JsonNode node, String format) {
         Map<String, Object> values = new LinkedHashMap<>();
-        flatten(rootMap(document, "JSON configuration root must be an object", "JSON configuration keys must be strings"),
-                new ArrayList<>(), values);
+        flatten(treeMap(node, format), new ArrayList<>(), values);
         return new SourceDocument(node, values);
     }
 
-    private static SourceDocument tomlDocument(TomlParseResult result) {
-        Map<String, Object> values = new LinkedHashMap<>();
-        flatten(tomlTree(result), new ArrayList<>(), values);
-        return new SourceDocument(result, values);
+    private static Map<String, Object> treeMap(JsonNode node, String format) {
+        if (!node.isObject()) {
+            throw new IllegalArgumentException(format + " configuration root must be an object");
+        }
+        return rootMap(JsonDefaultDeserializer.INSTANCE.deserialize(node), format + " configuration root must be an object",
+                format + " configuration keys must be strings");
     }
 
     private static SourceDocument xmlDocument(Document document) {
@@ -149,24 +176,6 @@ final class StructuredConfigurationLoader {
             throw new IllegalArgumentException(rootMessage);
         }
         return normalizeTreeMap(mapping, keyMessage);
-    }
-
-    private static Yaml newYaml() {
-        return new Yaml(new SafeConstructor(new LoaderOptions()));
-    }
-
-    private static TomlParseResult parseToml(String source) throws IOException {
-        TomlParseResult result = Toml.parse(source);
-        if (result.hasErrors()) {
-            throw new IOException("Unable to parse TOML configuration: " + result.errors());
-        }
-        return result;
-    }
-
-    @SuppressWarnings("unchecked")
-    private static Map<String, Object> tomlTree(TomlParseResult result) {
-        return normalizeTreeMap((Map<String, Object>) TomlDefaultDeserializer.INSTANCE.deserialize(result),
-                "TOML configuration keys must be strings");
     }
 
     private static Document parseXml(InputSource input, String location) throws IOException {
@@ -237,5 +246,35 @@ final class StructuredConfigurationLoader {
             return normalized;
         }
         return value;
+    }
+
+    private static final class DistinctNodeFactory extends JsonNodeFactory {
+
+        @Override
+        public BooleanNode booleanNode(boolean value) {
+            return new BooleanNode(value) {
+            };
+        }
+
+        @Override
+        public NullNode nullNode() {
+            return new NullNode() {
+            };
+        }
+
+        @Override
+        public NumericNode numberNode(int value) {
+            return new IntNode(value);
+        }
+
+        @Override
+        public ValueNode numberNode(Integer value) {
+            return value == null ? nullNode() : new IntNode(value);
+        }
+
+        @Override
+        public TextNode textNode(String text) {
+            return text == null ? null : new TextNode(text);
+        }
     }
 }

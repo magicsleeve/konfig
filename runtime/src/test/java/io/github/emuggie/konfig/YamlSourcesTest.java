@@ -1,6 +1,6 @@
 package io.github.emuggie.konfig;
 
-import io.github.emuggie.konfig.converter.CamelCasePropertyNameConverter;
+import io.github.emuggie.konfig.locator.KebabCaseLocator;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
@@ -10,7 +10,7 @@ class YamlSourcesTest {
 
     @Test
     void loadsYamlFromString() throws Exception {
-        Konfig.ValueObject.Builder<StringConfig> builder = Konfig.ValueObject.builder(StringConfig.class);
+        KonfigLoader.Builder<StringConfig> builder = Konfig.builder(StringConfig.class);
         builder.yaml.string("name: from-string");
 
         StringConfig config = builder.build().load();
@@ -20,7 +20,7 @@ class YamlSourcesTest {
 
     @Test
     void loadsNestedValues() throws Exception {
-        Konfig.ValueObject.Builder<ServerConfig> builder = Konfig.ValueObject.builder(ServerConfig.class);
+        KonfigLoader.Builder<ServerConfig> builder = Konfig.builder(ServerConfig.class);
         builder.yaml.file(TestResources.path("/config/yaml/nested.yaml"));
 
         ServerConfig config = builder.build().load();
@@ -33,10 +33,10 @@ class YamlSourcesTest {
 
     @Test
     void allowsExplicitCamelCaseConversion() throws Exception {
-        Konfig.ValueObject.Builder<CamelCaseConfig> builder =
-                Konfig.ValueObject.builder(CamelCaseConfig.class);
+        KonfigLoader.Builder<CamelCaseConfig> builder =
+                Konfig.builder(CamelCaseConfig.class);
         builder.yaml
-                .converter(CamelCasePropertyNameConverter.INSTANCE)
+                .setLocator(KebabCaseLocator.INSTANCE)
                 .file(TestResources.path("/config/yaml/camel-case.yaml"));
 
         CamelCaseConfig config = builder.build().load();
@@ -46,13 +46,13 @@ class YamlSourcesTest {
 
     @Test
     void loadsRecordCollectionsAndListOfPojo() throws Exception {
-        Konfig.ValueObject.Builder<CollectionConfig> collectionsBuilder =
-                Konfig.ValueObject.builder(CollectionConfig.class);
+        KonfigLoader.Builder<CollectionConfig> collectionsBuilder =
+                Konfig.builder(CollectionConfig.class);
         collectionsBuilder.yaml.file(TestResources.path("/config/yaml/collections.yaml"));
         CollectionConfig collections = collectionsBuilder.build().load();
 
-        Konfig.ValueObject.Builder<ServerListConfig> serversBuilder =
-                Konfig.ValueObject.builder(ServerListConfig.class);
+        KonfigLoader.Builder<ServerListConfig> serversBuilder =
+                Konfig.builder(ServerListConfig.class);
         serversBuilder.yaml.file(TestResources.path("/config/yaml/server-list.yaml"));
         ServerListConfig servers = serversBuilder.build().load();
 

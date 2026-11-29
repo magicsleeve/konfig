@@ -54,13 +54,14 @@ class KonfigGradlePluginTest {
         Files.writeString(specSource, """
                 package example;
                 import io.github.emuggie.konfig.Konfig;
+                import io.github.emuggie.konfig.KonfigLoader;
                 @Konfig.Configuration
                 public class AppSpec {
-                    public Konfig.ValueObject<?> appConfig() {
-                        return Konfig.ValueObject.builder()
+                    public KonfigLoader<?> appConfig() {
+                        return Konfig.builder()
                             .template("app.yaml")
-                            .configure(builder -> builder.yaml.file("src/konfig/resources/app.yaml"))
-                            .build();
+                            .build()
+                            .file("src/konfig/resources/app.yaml");
                     }
                 }
                 """);
@@ -73,6 +74,7 @@ class KonfigGradlePluginTest {
         Files.writeString(appSource, """
                 package example;
                 import io.github.emuggie.konfig.Konfig;
+                import io.github.emuggie.konfig.KonfigLoader;
                 class Application {
                     public static void main(String[] args) throws Exception {
                         example.konfig.AppConfig config = example.konfig.AppSpec.appConfig().build();
@@ -154,10 +156,11 @@ class KonfigGradlePluginTest {
         Files.writeString(specSource, """
                 package library;
                 import io.github.emuggie.konfig.Konfig;
+                import io.github.emuggie.konfig.KonfigLoader;
                 @Konfig.Configuration
                 public class LibrarySpec {
-                    public Konfig.ValueObject<?> libraryConfig() {
-                        return Konfig.ValueObject.builder()
+                    public KonfigLoader<?> libraryConfig() {
+                        return Konfig.builder()
                             .template("schema.xml")
                             .resource("a.xml")
                             .build();
@@ -174,6 +177,7 @@ class KonfigGradlePluginTest {
         Files.writeString(appSource, """
                 package example;
                 import io.github.emuggie.konfig.Konfig;
+                import io.github.emuggie.konfig.KonfigLoader;
                 class Application {
                     public static void main(String[] args) throws Exception {
                         String value = library.konfig.LibrarySpec.libraryConfig().build().value();
@@ -232,13 +236,14 @@ class KonfigGradlePluginTest {
         Files.writeString(specSource, """
                 package example;
                 import io.github.emuggie.konfig.Konfig;
+                import io.github.emuggie.konfig.KonfigLoader;
                 @Konfig.Configuration
                 public class AppSpec {
-                    public Konfig.ValueObject<?> generated() {
-                        return Konfig.ValueObject.builder().template("app.yaml").build();
+                    public KonfigLoader<?> generated() {
+                        return Konfig.builder().template("app.yaml").build();
                     }
-                    public Konfig.ValueObject<Explicit> explicit() {
-                        return Konfig.ValueObject.builder(Explicit.class).template("app.yaml").build();
+                    public KonfigLoader<Explicit> explicit() {
+                        return Konfig.builder(Explicit.class).template("app.yaml").build();
                     }
                     public record Explicit(String first, String second) {}
                 }
@@ -261,7 +266,7 @@ class KonfigGradlePluginTest {
                 .withPluginClasspath()
                 .withArguments("compileJava", "--stacktrace");
         runner.build();
-        Path generated = tempDir.resolve("build/generated/sources/annotationProcessor/java/main/example/konfig/Generated.java");
+        Path generated = tempDir.resolve("build/generated/sources/konfig/java/main/example/konfig/Generated.java");
         assertTrue(!Files.readString(generated).contains("second"));
 
         Files.writeString(template, "first: one\nsecond: two\n");

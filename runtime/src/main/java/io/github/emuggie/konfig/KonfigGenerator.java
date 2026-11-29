@@ -7,9 +7,7 @@ import io.github.emuggie.konfig.schema.TemplateObject;
 import io.github.emuggie.konfig.schema.TemplateScalar;
 import io.github.emuggie.konfig.schema.TemplateScalarType;
 import io.github.emuggie.konfig.schema.TemplateSchema;
-import java.io.File;
 import java.io.IOException;
-import java.io.Writer;
 import java.net.MalformedURLException;
 import java.net.URL;
 import java.net.URLClassLoader;
@@ -19,79 +17,40 @@ import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
-import java.util.regex.Pattern;
-import javax.annotation.processing.AbstractProcessor;
-import javax.annotation.processing.RoundEnvironment;
-import javax.annotation.processing.SupportedAnnotationTypes;
-import javax.annotation.processing.SupportedOptions;
-import javax.annotation.processing.SupportedSourceVersion;
 import javax.lang.model.SourceVersion;
-import javax.lang.model.element.TypeElement;
-import javax.tools.Diagnostic;
-import javax.tools.JavaFileObject;
 
-@SupportedAnnotationTypes("*")
-@SupportedOptions({"konfig.specs.output", "konfig.specs.classpath"})
-@SupportedSourceVersion(SourceVersion.RELEASE_21)
-public final class KonfigProcessor extends AbstractProcessor {
+public final class KonfigGenerator {
 
     private static final Set<String> OBJECT_METHOD_NAMES =
             Set.of("getClass", "hashCode", "toString", "notify", "notifyAll", "wait", "clone", "finalize");
 
-    private boolean processed;
+    private final Path outputDirectory;
+    private final Set<Path> writtenFiles = new LinkedHashSet<>();
 
-    @Override
-    public boolean process(Set<? extends TypeElement> annotations, RoundEnvironment roundEnvironment) {
-        if (processed || roundEnvironment.processingOver()) {
-            return false;
-        }
-        processed = true;
-        String outputOption = processingEnv.getOptions().get("konfig.specs.output");
-        String classpathOption = processingEnv.getOptions().get("konfig.specs.classpath");
-        if (outputOption == null || classpathOption == null) {
-            return false;
-        }
-        try {
-            processSpecs(Path.of(outputOption), classpathOption);
-            return true;
-        } catch (IOException | ReflectiveOperationException | RuntimeException exception) {
-            String message = exception.getMessage();
-            processingEnv.getMessager().printMessage(
-                    Diagnostic.Kind.ERROR,
-                    "Konfig generation failed: "
-                            + (message == null || message.isBlank() ? exception.getClass().getName() : message));
-            return true;
-        }
+    private KonfigGenerator(Path outputDirectory) {
+        this.outputDirectory = outputDirectory;
     }
 
-    private void processSpecs(Path specOutput, String classpath)
+    public static List<Path> generate(List<Path> specOutputs, List<Path> classpath, Path outputDirectory)
             throws IOException, ReflectiveOperationException {
-        if (!Files.isDirectory(specOutput)) {
-            return;
-        }
-        List<Path> classpathEntries = new ArrayList<>();
-        classpathEntries.add(specOutput);
-        for (String entry : classpath.split(Pattern.quote(File.pathSeparator))) {
-            if (!entry.isBlank()) {
-                classpathEntries.add(Path.of(entry));
-            }
-        }
+        KonfigGenerator generator = new KonfigGenerator(outputDirectory.toAbsolutePath().normalize());
+        generator.processSpecs(specOutputs, classpath);
+        generator.removeStaleFiles();
+        return List.copyOf(generator.writtenFiles);
+    }
+
+    private void processSpecs(List<Path> specOutputs, List<Path> classpath)
+            throws IOException, ReflectiveOperationException {
+        List<Path> classpathEntries = new ArrayList<>(specOutputs);
+        classpathEntries.addAll(classpath);
         URL[] urls = new URL[classpathEntries.size()];
         for (int i = 0; i < classpathEntries.size(); i++) {
             urls[i] = toUrl(classpathEntries.get(i));
         }
         try (URLClassLoader specLoader = new URLClassLoader(urls, getClass().getClassLoader())) {
-            List<String> classNames;
-            try (var paths = Files.walk(specOutput)) {
-                classNames = paths.filter(Files::isRegularFile)
-                        .map(specOutput::relativize)
-                        .map(Path::toString)
-                        .filter(name -> name.endsWith(".class"))
-                        .map(name -> name.substring(0, name.length() - ".class".length())
-                                .replace(specOutput.getFileSystem().getSeparator(), "."))
-                        .filter(name -> !name.endsWith("module-info") && !name.endsWith("package-info"))
-                        .sorted()
-                        .toList();
+            List<String> classNames = new ArrayList<>();
+            for (Path specOutput : specOutputs) {
+                classNames.addAll(specClassNames(specOutput));
             }
             Set<String> generatedNames = new LinkedHashSet<>();
             for (String className : classNames) {
@@ -108,7 +67,7 @@ public final class KonfigProcessor extends AbstractProcessor {
                     if (entry.data().templatePaths().isEmpty()) {
                         throw new IllegalArgumentException(
                                 "Spec method " + specClass.getName() + "#" + entry.method().getName()
-                                        + " must declare at least one template with ValueObject.Builder.template(...)");
+                                        + " must declare at least one template with KonfigLoader.Builder.template(...)");
                     }
                     TemplateSchema schema = entry.data().loadTemplateSchema(specLoader);
                     String targetTypeName;
@@ -145,6 +104,23 @@ public final class KonfigProcessor extends AbstractProcessor {
                     writeAccessor(accessorName, specClass, usesInstance, accessorMethods);
                 }
             }
+        }
+    }
+
+    private static List<String> specClassNames(Path specOutput) throws IOException {
+        if (!Files.isDirectory(specOutput)) {
+            return List.of();
+        }
+        try (var paths = Files.walk(specOutput)) {
+            return paths.filter(Files::isRegularFile)
+                    .map(specOutput::relativize)
+                    .map(Path::toString)
+                    .filter(name -> name.endsWith(".class"))
+                    .map(name -> name.substring(0, name.length() - ".class".length())
+                            .replace(specOutput.getFileSystem().getSeparator(), "."))
+                    .filter(name -> !name.endsWith("module-info") && !name.endsWith("package-info"))
+                    .sorted()
+                    .toList();
         }
     }
 
@@ -198,12 +174,12 @@ public final class KonfigProcessor extends AbstractProcessor {
         }
         boolean mapReturnType = java.util.Map.class.getName().equals(targetClassName);
         return (mapReturnType ? "    @SuppressWarnings(\"unchecked\")\n" : "")
-                + "    public static io.github.emuggie.konfig.Konfig.ValueObject<" + targetTypeName + "> "
+                + "    public static io.github.emuggie.konfig.KonfigLoader<" + targetTypeName + "> "
                 + methodName + "()\n"
                 + "            throws " + String.join(", ", exceptionTypes) + " {\n"
-                + (mapReturnType ? "        return (io.github.emuggie.konfig.Konfig.ValueObject<" + targetTypeName
-                        + ">) (io.github.emuggie.konfig.Konfig.ValueObject<?>) " : "        return ")
-                + "io.github.emuggie.konfig.Konfig.valueObject(" + canonicalName(specClass) + ".class, \""
+                + (mapReturnType ? "        return (io.github.emuggie.konfig.KonfigLoader<" + targetTypeName
+                        + ">) (io.github.emuggie.konfig.KonfigLoader<?>) " : "        return ")
+                + "io.github.emuggie.konfig.Konfig.getLoader(" + canonicalName(specClass) + ".class, \""
                 + methodName + "\", " + targetClassName + ".class, " + specReference + "." + methodName + "(), "
                 + checkCompatibility + ");\n"
                 + "    }\n";
@@ -211,11 +187,11 @@ public final class KonfigProcessor extends AbstractProcessor {
 
     private static boolean isMapReturnType(java.lang.reflect.Method method) {
         java.lang.reflect.Type returnType = method.getGenericReturnType();
-        if (!(returnType instanceof java.lang.reflect.ParameterizedType valueObjectType)
-                || valueObjectType.getActualTypeArguments().length != 1) {
+        if (!(returnType instanceof java.lang.reflect.ParameterizedType loaderType)
+                || loaderType.getActualTypeArguments().length != 1) {
             return false;
         }
-        java.lang.reflect.Type valueType = valueObjectType.getActualTypeArguments()[0];
+        java.lang.reflect.Type valueType = loaderType.getActualTypeArguments()[0];
         if (valueType instanceof java.lang.reflect.ParameterizedType parameterizedType) {
             return parameterizedType.getRawType() instanceof Class<?> rawType
                     && java.util.Map.class.isAssignableFrom(rawType);
@@ -243,9 +219,39 @@ public final class KonfigProcessor extends AbstractProcessor {
             source.append("\n").append(method);
         }
         source.append("}\n");
-        JavaFileObject file = processingEnv.getFiler().createSourceFile(qualifiedName);
-        try (Writer writer = file.openWriter()) {
-            writer.write(source.toString());
+        writeSource(qualifiedName, source.toString());
+    }
+
+    private void writeSource(String qualifiedName, String source) throws IOException {
+        Path file = outputDirectory.resolve(qualifiedName.replace('.', '/') + ".java");
+        if (!writtenFiles.add(file)) {
+            throw new IllegalArgumentException("Duplicate generated configuration type: " + qualifiedName);
+        }
+        if (Files.isRegularFile(file) && Files.readString(file).equals(source)) {
+            return;
+        }
+        Files.createDirectories(file.getParent());
+        Files.writeString(file, source);
+    }
+
+    private void removeStaleFiles() throws IOException {
+        if (!Files.isDirectory(outputDirectory)) {
+            return;
+        }
+        List<Path> paths;
+        try (var walk = Files.walk(outputDirectory)) {
+            paths = walk.sorted((left, right) -> right.getNameCount() - left.getNameCount()).toList();
+        }
+        for (Path path : paths) {
+            if (Files.isRegularFile(path) && !writtenFiles.contains(path)) {
+                Files.delete(path);
+            } else if (Files.isDirectory(path) && !path.equals(outputDirectory)) {
+                try (var children = Files.list(path)) {
+                    if (children.findAny().isEmpty()) {
+                        Files.delete(path);
+                    }
+                }
+            }
         }
     }
 
@@ -276,10 +282,7 @@ public final class KonfigProcessor extends AbstractProcessor {
                 .append(") {\n");
         source.append(nestedRecords);
         source.append("}\n");
-        JavaFileObject file = processingEnv.getFiler().createSourceFile(qualifiedName);
-        try (Writer writer = file.openWriter()) {
-            writer.write(source.toString());
-        }
+        writeSource(qualifiedName, source.toString());
     }
 
     private List<String> recordComponents(

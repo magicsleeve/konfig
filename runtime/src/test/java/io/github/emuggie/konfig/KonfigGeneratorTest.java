@@ -2,9 +2,11 @@ package io.github.emuggie.konfig;
 
 import java.io.ByteArrayOutputStream;
 import java.io.File;
+import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.List;
 import javax.tools.ToolProvider;
 import org.junit.jupiter.api.Test;
@@ -13,13 +15,13 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-class KonfigProcessorTest {
+class KonfigGeneratorTest {
 
     @TempDir
     Path tempDir;
 
     @Test
-    void compilesSpecsFirstAndGeneratesRecordsDuringProcessing() throws Exception {
+    void generatesRecordsAndAccessorsFromCompiledSpecs() throws Exception {
         Path templates = tempDir.resolve("templates");
         Files.createDirectories(templates);
         Path template = templates.resolve("app.yaml");
@@ -45,10 +47,11 @@ class KonfigProcessorTest {
         Files.writeString(specSource, """
                 package fixture;
                 import io.github.emuggie.konfig.Konfig;
+                import io.github.emuggie.konfig.KonfigLoader;
                 @Konfig.Configuration
                 public class Spec {
-                    public Konfig.ValueObject<?> appConfig() {
-                        Konfig.ValueObject.Builder<?> builder = Konfig.ValueObject.builder();
+                    public KonfigLoader<?> appConfig() {
+                        KonfigLoader.Builder<?> builder = Konfig.builder();
                         builder.template("application.env").template("app.yaml").template("extra.yaml");
                         return builder.build();
                     }
@@ -80,22 +83,8 @@ class KonfigProcessorTest {
         Path appOutput = tempDir.resolve("app-classes");
         Files.createDirectories(appOutput);
         Path generatedOutput = tempDir.resolve("generated");
-        Files.createDirectories(generatedOutput);
-        int appResult = compile(List.of(
-                "-processor",
-                KonfigProcessor.class.getName(),
-                "-processorpath",
-                classpath,
-                "-classpath",
-                specOutput + File.pathSeparator + classpath,
-                "-Akonfig.specs.output=" + specOutput,
-                "-Akonfig.specs.classpath=" + specOutput + File.pathSeparator + templates
-                        + File.pathSeparator + classpath,
-                "-s",
-                generatedOutput.toString(),
-                "-d",
-                appOutput.toString(),
-                appSource.toString()));
+        KonfigGenerator.generate(List.of(specOutput), classpathOf(templates), generatedOutput);
+        int appResult = compileApplication(specOutput, classpath, appOutput, appSource, generatedOutput, null);
 
         assertEquals(0, appResult);
         Path generatedSource = generatedOutput.resolve("fixture/konfig/AppConfig.java");
@@ -111,20 +100,21 @@ class KonfigProcessorTest {
         assertTrue(generated.contains("public record Server("));
         assertTrue(Files.exists(appOutput.resolve("fixture/Application.class")));
         String accessor = Files.readString(generatedOutput.resolve("fixture/konfig/Spec.java"));
-        assertTrue(accessor.contains("Konfig.ValueObject<fixture.konfig.AppConfig> appConfig()"));
-        assertTrue(accessor.contains("Konfig.valueObject(fixture.Spec.class, \"appConfig\", fixture.konfig.AppConfig.class, "
+        assertTrue(accessor.contains("KonfigLoader<fixture.konfig.AppConfig> appConfig()"));
+        assertTrue(accessor.contains("Konfig.getLoader(fixture.Spec.class, \"appConfig\", fixture.konfig.AppConfig.class, "
                 + "SPEC.appConfig(), false)"));
     }
 
     @Test
-    void rejectsSpecsWithoutTemplatesDuringProcessing() throws Exception {
+    void rejectsSpecsWithoutTemplatesDuringGeneration() throws Exception {
         CompilationResult result = processSpec("""
                 package fixture;
                 import io.github.emuggie.konfig.Konfig;
+                import io.github.emuggie.konfig.KonfigLoader;
                 @Konfig.Configuration
                 public class Spec {
-                    public Konfig.ValueObject<?> appConfig() {
-                        return Konfig.ValueObject.builder().build();
+                    public KonfigLoader<?> appConfig() {
+                        return Konfig.builder().build();
                     }
                 }
                 """);
@@ -134,14 +124,15 @@ class KonfigProcessorTest {
     }
 
     @Test
-    void rejectsExplicitSpecsWithoutTemplatesDuringProcessing() throws Exception {
+    void rejectsExplicitSpecsWithoutTemplatesDuringGeneration() throws Exception {
         CompilationResult result = processSpec("""
                 package fixture;
                 import io.github.emuggie.konfig.Konfig;
+                import io.github.emuggie.konfig.KonfigLoader;
                 @Konfig.Configuration
                 public class Spec {
-                    public Konfig.ValueObject<Config> appConfig() {
-                        return Konfig.ValueObject.builder(Config.class).build();
+                    public KonfigLoader<Config> appConfig() {
+                        return Konfig.builder(Config.class).build();
                     }
                     public record Config(String value) {}
                 }
@@ -156,10 +147,11 @@ class KonfigProcessorTest {
         CompilationResult result = processSpec("""
                 package fixture;
                 import io.github.emuggie.konfig.Konfig;
+                import io.github.emuggie.konfig.KonfigLoader;
                 @Konfig.Configuration
                 public class Spec {
-                    public Konfig.ValueObject<?> appConfig() {
-                        Konfig.ValueObject.Builder<?> builder = Konfig.ValueObject.builder();
+                    public KonfigLoader<?> appConfig() {
+                        KonfigLoader.Builder<?> builder = Konfig.builder();
                         builder.templates("templates/format/server.json", "templates/format/server.yaml");
                         return builder.build();
                     }
@@ -175,17 +167,18 @@ class KonfigProcessorTest {
         CompilationResult result = processSpec("""
                 package fixture;
                 import io.github.emuggie.konfig.Konfig;
+                import io.github.emuggie.konfig.KonfigLoader;
                 @Konfig.Configuration(basePackage = "fixture.models")
                 public class Spec {
-                    public Konfig.ValueObject<?> appConfig() {
-                        return Konfig.ValueObject.builder().template("templates/lookup.yaml").build();
+                    public KonfigLoader<?> appConfig() {
+                        return Konfig.builder().template("templates/lookup.yaml").build();
                     }
                 }
                 """);
 
         assertEquals(0, result.exitCode(), result.output());
-        String accessor = Files.readString(tempDir.resolve("app-classes/fixture/models/Spec.java"));
-        assertTrue(accessor.contains("Konfig.ValueObject<fixture.models.AppConfig> appConfig()"));
+        String accessor = Files.readString(tempDir.resolve("generated/fixture/models/Spec.java"));
+        assertTrue(accessor.contains("KonfigLoader<fixture.models.AppConfig> appConfig()"));
         assertTrue(Files.exists(tempDir.resolve("app-classes/fixture/models/Spec.class")));
         assertTrue(Files.exists(tempDir.resolve("app-classes/fixture/models/AppConfig.class")));
     }
@@ -195,11 +188,12 @@ class KonfigProcessorTest {
         CompilationResult result = processSpec("""
                 package fixture;
                 import io.github.emuggie.konfig.Konfig;
+                import io.github.emuggie.konfig.KonfigLoader;
                 @Konfig.Configuration
                 public class Spec {
                     @Konfig.Configuration(basePackage = "fixture.models")
-                    public Konfig.ValueObject<?> appConfig() {
-                        return Konfig.ValueObject.builder().template("templates/lookup.yaml").build();
+                    public KonfigLoader<?> appConfig() {
+                        return Konfig.builder().template("templates/lookup.yaml").build();
                     }
                 }
                 """);
@@ -214,10 +208,11 @@ class KonfigProcessorTest {
         CompilationResult result = processSpec("""
                 package fixture;
                 import io.github.emuggie.konfig.Konfig;
+                import io.github.emuggie.konfig.KonfigLoader;
                 @Konfig.Configuration
                 public class Spec {
-                    public Konfig.ValueObject<?> catalog() {
-                        return Konfig.ValueObject.builder().template("templates/naming/catalog.yaml").build();
+                    public KonfigLoader<?> catalog() {
+                        return Konfig.builder().template("templates/naming/catalog.yaml").build();
                     }
                 }
                 """);
@@ -231,16 +226,17 @@ class KonfigProcessorTest {
         CompilationResult result = processSpec("""
                 package fixture;
                 import io.github.emuggie.konfig.Konfig;
+                import io.github.emuggie.konfig.KonfigLoader;
                 @Konfig.Configuration
                 public class Spec {
-                    public Konfig.ValueObject<?> appConfig() {
-                        return Konfig.ValueObject.builder().template("templates/defaults/app.yaml").build();
+                    public KonfigLoader<?> appConfig() {
+                        return Konfig.builder().template("templates/defaults/app.yaml").build();
                     }
                 }
                 """);
 
         assertEquals(0, result.exitCode(), result.output());
-        String generated = Files.readString(tempDir.resolve("app-classes/fixture/konfig/AppConfig.java"));
+        String generated = Files.readString(tempDir.resolve("generated/fixture/konfig/AppConfig.java"));
         assertTrue(generated.contains("java.lang.String description"));
     }
 
@@ -270,21 +266,45 @@ class KonfigProcessorTest {
                 """);
         Path appOutput = tempDir.resolve("app-classes");
         Files.createDirectories(appOutput);
+        Path generatedOutput = tempDir.resolve("generated");
+        try {
+            KonfigGenerator.generate(List.of(specOutput), classpathOf(), generatedOutput);
+        } catch (IOException | ReflectiveOperationException | RuntimeException exception) {
+            return new CompilationResult(1, String.valueOf(exception.getMessage()));
+        }
         ByteArrayOutputStream compilerOutput = new ByteArrayOutputStream();
-        int appResult = compile(List.of(
-                "-processor",
-                KonfigProcessor.class.getName(),
-                "-processorpath",
-                classpath,
+        int appResult = compileApplication(specOutput, classpath, appOutput, appSource, generatedOutput, compilerOutput);
+        return new CompilationResult(appResult, compilerOutput.toString(StandardCharsets.UTF_8));
+    }
+
+    private int compileApplication(
+            Path specOutput,
+            String classpath,
+            Path appOutput,
+            Path appSource,
+            Path generatedOutput,
+            ByteArrayOutputStream output) throws IOException {
+        List<String> arguments = new ArrayList<>(List.of(
+                "-proc:none",
                 "-classpath",
                 specOutput + File.pathSeparator + classpath,
-                "-Akonfig.specs.output=" + specOutput,
-                "-Akonfig.specs.classpath=" + specOutput + File.pathSeparator + classpath,
                 "-d",
                 appOutput.toString(),
-                appSource.toString()), compilerOutput);
+                appSource.toString()));
+        if (Files.isDirectory(generatedOutput)) {
+            try (var generated = Files.walk(generatedOutput)) {
+                generated.filter(path -> path.toString().endsWith(".java")).map(Path::toString).forEach(arguments::add);
+            }
+        }
+        return compile(arguments, output);
+    }
 
-        return new CompilationResult(appResult, compilerOutput.toString(StandardCharsets.UTF_8));
+    private static List<Path> classpathOf(Path... extra) {
+        List<Path> entries = new ArrayList<>(List.of(extra));
+        for (String entry : System.getProperty("java.class.path").split(File.pathSeparator)) {
+            entries.add(Path.of(entry));
+        }
+        return entries;
     }
 
     private int compile(List<String> arguments) {

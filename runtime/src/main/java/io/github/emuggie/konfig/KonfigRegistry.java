@@ -21,7 +21,7 @@ final class KonfigRegistry {
         Registration registration = registrationsOf(specClass).get(methodName);
         if (registration == null) {
             throw new IllegalArgumentException(
-                    specClass.getName() + " has no Konfig.ValueObject method named '" + methodName + "'");
+                    specClass.getName() + " has no KonfigLoader method named '" + methodName + "'");
         }
         return registration;
     }
@@ -30,13 +30,13 @@ final class KonfigRegistry {
             Class<?> specClass,
             String methodName,
             Class<?> targetClass,
-            Konfig.ValueObject<?> valueObject,
+            KonfigLoader<?> loader,
             boolean checkCompatibility)
             throws IOException, ReflectiveOperationException {
         Objects.requireNonNull(specClass, "specClass");
         Objects.requireNonNull(methodName, "methodName");
         Objects.requireNonNull(targetClass, "targetClass");
-        Objects.requireNonNull(valueObject, "valueObject");
+        Objects.requireNonNull(loader, "loader");
         Method method = verifyGeneratedSpecMethod(specClass, methodName);
 
         Map<String, Registration> specRegistrations = registrations.computeIfAbsent(
@@ -50,12 +50,12 @@ final class KonfigRegistry {
             return existing;
         }
 
-        if (checkCompatibility && !valueObject.templatePaths().isEmpty()) {
+        if (checkCompatibility && !loader.templatePaths().isEmpty()) {
             TemplateCompatibilityChecker.verify(
-                    targetClass, valueObject.loadTemplateSchema(specClass.getClassLoader()), valueObject.engine());
+                    targetClass, loader.loadTemplateSchema(specClass.getClassLoader()), loader.engine());
         }
-        String modelClassName = KonfigSpecs.modelClassName(specClass, method, valueObject);
-        Registration registration = new Registration(targetClass, valueObject.verifiedFor(targetClass, modelClassName));
+        String modelClassName = KonfigSpecs.modelClassName(specClass, method, loader);
+        Registration registration = new Registration(targetClass, loader.verifiedFor(targetClass, modelClassName));
         specRegistrations.put(methodName, registration);
         return registration;
     }
@@ -83,7 +83,7 @@ final class KonfigRegistry {
         Method method = specClass.getDeclaredMethod(methodName);
         boolean configuration = specClass.isAnnotationPresent(Konfig.Configuration.class)
                 || method.isAnnotationPresent(Konfig.Configuration.class);
-        if (!configuration || !Konfig.ValueObject.class.isAssignableFrom(method.getReturnType())) {
+        if (!configuration || !KonfigLoader.class.isAssignableFrom(method.getReturnType())) {
             throw new IllegalArgumentException(
                     specClass.getName() + "#" + methodName + " is not a Konfig configuration method");
         }
@@ -112,6 +112,6 @@ final class KonfigRegistry {
         return entry.specClass().getName() + "#" + entry.method().getName();
     }
 
-    record Registration(Class<?> targetClass, Konfig.ValueObject<?> valueObject) {
+    record Registration(Class<?> targetClass, KonfigLoader<?> loader) {
     }
 }

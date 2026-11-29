@@ -11,7 +11,7 @@ class BeanValidationTest {
 
     @Test
     void validatesNestedConfigurationAutomatically() throws Exception {
-        Konfig.ValueObject.Builder<AppConfig> builder = Konfig.ValueObject.builder(AppConfig.class);
+        KonfigLoader.Builder<AppConfig> builder = Konfig.builder(AppConfig.class);
         builder.json.string("{\"server\":{\"host\":\" \"}}");
 
         ConstraintViolationException exception =
@@ -24,8 +24,8 @@ class BeanValidationTest {
 
     @Test
     void buildsUnconstrainedConfiguration() throws Exception {
-        Konfig.ValueObject.Builder<UnconstrainedConfig> builder =
-                Konfig.ValueObject.builder(UnconstrainedConfig.class);
+        KonfigLoader.Builder<UnconstrainedConfig> builder =
+                Konfig.builder(UnconstrainedConfig.class);
         builder.json.string("{\"name\":\"loaded\"}");
 
         UnconstrainedConfig config = builder.build().load();

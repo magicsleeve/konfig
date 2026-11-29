@@ -1,7 +1,7 @@
 package io.github.emuggie.konfig;
 
 import io.github.emuggie.konfig.konfig.MethodNamedConfig;
-import io.github.emuggie.konfig.converter.CamelCasePropertyNameConverter;
+import io.github.emuggie.konfig.locator.KebabCaseLocator;
 import io.github.emuggie.konfig.schema.KonfigCompatibilityException;
 import io.github.emuggie.konfig.schema.TemplateCollection;
 import io.github.emuggie.konfig.schema.TemplateObject;
@@ -74,15 +74,15 @@ class KonfigSpecsTest {
                 }
                 """);
 
-        Konfig.ValueObject<StringDateConfig> data = Konfig.ValueObject.builder(StringDateConfig.class)
-                .template("templates/string-date.json")
-                .configure(b -> b.json.string("""
-                        {
-                          "createdAt": "2026-11-27T00:00:00"
-                        }
-                        """))
-                .configure(b -> b.json.file(runtimeJson))
-                .build();
+        KonfigLoader.Builder<StringDateConfig> builder = Konfig.builder(StringDateConfig.class)
+                .template("templates/string-date.json");
+        builder.json.string("""
+                {
+                  "createdAt": "2026-11-27T00:00:00"
+                }
+                """);
+        builder.json.file(runtimeJson);
+        KonfigLoader<StringDateConfig> data = builder.build();
 
         StringDateConfig loaded = data.load();
         assertEquals("2026-11-28T12:00:00", loaded.createdAt());
@@ -90,10 +90,10 @@ class KonfigSpecsTest {
 
     @Test
     void rejectsIncompatibleExplicitClassAgainstTemplate() throws Exception {
-        Konfig.ValueObject<MismatchedConfig> data = Konfig.ValueObject.builder(MismatchedConfig.class)
-                .template("templates/bad.yaml")
-                .configure(b -> b.yaml.string("server:\n  host: localhost\n  port: 8080"))
-                .build();
+        KonfigLoader.Builder<MismatchedConfig> builder = Konfig.builder(MismatchedConfig.class)
+                .template("templates/bad.yaml");
+        builder.yaml.string("server:\n  host: localhost\n  port: 8080");
+        KonfigLoader<MismatchedConfig> data = builder.build();
 
         KonfigCompatibilityException exception = assertThrows(KonfigCompatibilityException.class, data::load);
         assertTrue(exception.mismatches().stream().anyMatch(m -> m.contains("server.port")));
@@ -145,11 +145,11 @@ class KonfigSpecsTest {
 
     @Test
     void parsesPropertiesAndXmlTemplatesIntoSchema() throws Exception {
-        Konfig.ValueObject<?> data = Konfig.ValueObject.builder()
+        KonfigLoader.Builder<?> builder = Konfig.builder()
                 .template("templates/schema/app.properties")
-                .template("templates/schema/extra.xml")
-                .configure(b -> b.property.delimiter("/"))
-                .build();
+                .template("templates/schema/extra.xml");
+        builder.property.setDelimiter("/");
+        KonfigLoader<?> data = builder.build();
 
         TemplateSchema schema = data.loadTemplateSchema();
         TemplateObject server = (TemplateObject) schema.root().fields().get("server");
@@ -165,16 +165,16 @@ class KonfigSpecsTest {
     }
 
     @Test
-    void storesNormalizedClasspathTemplatePathsInValueObject() {
-        Konfig.ValueObject.Builder<?> builder = Konfig.ValueObject.builder();
+    void storesNormalizedClasspathTemplatePathsInLoader() {
+        KonfigLoader.Builder<?> builder = Konfig.builder();
         builder.template("templates/first.yaml").template("/templates/second.yaml");
-        Konfig.ValueObject<?> valueObject = builder.build();
+        KonfigLoader<?> loader = builder.build();
 
-        assertEquals(List.of("templates/first.yaml", "templates/second.yaml"), valueObject.templatePaths());
+        assertEquals(List.of("templates/first.yaml", "templates/second.yaml"), loader.templatePaths());
     }
 
     @Test
-    void copiesNamedValueObjectAndLoadsConfiguredFileBeforeValidation() throws Exception {
+    void copiesNamedLoaderAndLoadsConfiguredFileBeforeValidation() throws Exception {
         Path overrideFile = tempDir.resolve("override.yaml");
         Files.writeString(overrideFile, "konfigOfCopyValue: override\n");
         assertEquals("original", copyConfig().build().konfigOfCopyValue());
@@ -195,8 +195,8 @@ class KonfigSpecsTest {
 
     @Test
     void loadsConfigurationFromClasspathResource() throws Exception {
-        Konfig.ValueObject<ResourceConfig> resourceConfig =
-                Konfig.valueObject(ResourceSpec.class, "resourceConfig", ResourceConfig.class);
+        KonfigLoader<ResourceConfig> resourceConfig =
+                Konfig.getLoader(ResourceSpec.class, "resourceConfig", ResourceConfig.class);
         assertEquals("from-xml", resourceConfig.build().server().host());
         assertEquals("from-xml", resourceConfig.resource("/config/xml/nested.xml").build().server().host());
         assertThrows(
@@ -206,7 +206,7 @@ class KonfigSpecsTest {
 
     @Test
     void parsesDotEnvTemplatesAsDirectEnvironmentVariablePaths() throws Exception {
-        Konfig.ValueObject.Builder<?> builder = Konfig.ValueObject.builder();
+        KonfigLoader.Builder<?> builder = Konfig.builder();
         builder.template("templates/application.env");
         TemplateSchema schema = builder.build().loadTemplateSchema();
 
@@ -219,8 +219,8 @@ class KonfigSpecsTest {
         assertEquals(TemplateScalarType.STRING, ((TemplateScalar) appServer.fields().get("region")).type());
     }
 
-    private static Konfig.ValueObject<CopyConfig> copyConfig() throws Exception {
-        return Konfig.valueObject(CopySpec.class, "copyConfig", CopyConfig.class);
+    private static KonfigLoader<CopyConfig> copyConfig() throws Exception {
+        return Konfig.getLoader(CopySpec.class, "copyConfig", CopyConfig.class);
     }
 
     @Konfig.Configuration
@@ -234,11 +234,11 @@ class KonfigSpecsTest {
             this.runtimeConfig = runtimeConfig;
         }
 
-        Konfig.ValueObject<AppConfig> appConfig() {
-            Konfig.ValueObject.Builder<AppConfig> builder =
-                    Konfig.ValueObject.builder(AppConfig.class);
+        KonfigLoader<AppConfig> appConfig() {
+            KonfigLoader.Builder<AppConfig> builder =
+                    Konfig.builder(AppConfig.class);
             templatePaths.forEach(builder::template);
-            builder.yaml.converter(CamelCasePropertyNameConverter.INSTANCE).file(runtimeConfig);
+            builder.yaml.setLocator(KebabCaseLocator.INSTANCE).file(runtimeConfig);
             return builder.build();
         }
     }
@@ -246,21 +246,21 @@ class KonfigSpecsTest {
     @Konfig.Configuration(basePackage = "com.example.models")
     static class BasePackageSpec {
 
-        Konfig.ValueObject<?> classLevel() {
-            return Konfig.ValueObject.builder().template("templates/lookup.yaml").build();
+        KonfigLoader<?> classLevel() {
+            return Konfig.builder().template("templates/lookup.yaml").build();
         }
 
         @Konfig.Configuration(basePackage = "com.example.override")
-        Konfig.ValueObject<?> methodLevel() {
-            return Konfig.ValueObject.builder().template("templates/lookup.yaml").build();
+        KonfigLoader<?> methodLevel() {
+            return Konfig.builder().template("templates/lookup.yaml").build();
         }
     }
 
     @Konfig.Configuration
     static class DefaultPackageSpec {
 
-        Konfig.ValueObject<?> defaultPackage() {
-            return Konfig.ValueObject.builder().template("templates/lookup.yaml").build();
+        KonfigLoader<?> defaultPackage() {
+            return Konfig.builder().template("templates/lookup.yaml").build();
         }
     }
 
@@ -273,67 +273,67 @@ class KonfigSpecsTest {
             this.runtimeYaml = runtimeYaml;
         }
 
-        Konfig.ValueObject<?> methodNamedConfig() {
-            return Konfig.ValueObject.builder()
+        KonfigLoader<?> methodNamedConfig() {
+            return Konfig.builder()
                     .template("templates/lookup.yaml")
-                    .configure(b -> b.yaml.file(runtimeYaml))
-                    .build();
+                    .build()
+                    .file(runtimeYaml);
         }
 
         @Konfig.Configuration(basePackage = "io.github.emuggie.konfig")
-        Konfig.ValueObject<?> generatedTargetConfig() {
-            return Konfig.ValueObject.builder()
+        KonfigLoader<?> generatedTargetConfig() {
+            return Konfig.builder()
                     .template("templates/lookup.yaml")
                     .className("KonfigSpecsTest$GeneratedTargetConfig")
-                    .configure(b -> b.yaml.file(runtimeYaml))
-                    .build();
+                    .build()
+                    .file(runtimeYaml);
         }
 
         @SuppressWarnings("rawtypes")
         @Konfig.Configuration(basePackage = "io.github.emuggie.konfig")
-        Konfig.ValueObject wildcardWithCustomName() {
-            return Konfig.ValueObject.builder()
+        KonfigLoader wildcardWithCustomName() {
+            return Konfig.builder()
                     .template("templates/lookup.yaml")
                     .className("KonfigSpecsTest$LookupTargetConfig")
-                    .configure(b -> b.yaml.file(runtimeYaml))
-                    .build();
+                    .build()
+                    .file(runtimeYaml);
         }
 
         @Konfig.Configuration(basePackage = "io.github.emuggie.konfig")
-        Konfig.ValueObject<Object> objectGeneric() {
-            return Konfig.ValueObject.builder(Object.class)
+        KonfigLoader<Object> objectGeneric() {
+            return Konfig.builder(Object.class)
                     .template("templates/lookup.yaml")
                     .className("KonfigSpecsTest$LookupTargetConfig")
-                    .configure(b -> b.yaml.file(runtimeYaml))
-                    .build();
+                    .build()
+                    .file(runtimeYaml);
         }
 
         @Konfig.Configuration(basePackage = "io.github.emuggie.konfig")
-        Konfig.ValueObject<Map<String, Object>> mapGeneric() {
-            return Konfig.ValueObject.<Map<String, Object>>builder()
+        KonfigLoader<Map<String, Object>> mapGeneric() {
+            return Konfig.<Map<String, Object>>builder()
                     .template("templates/lookup.yaml")
                     .className("KonfigSpecsTest$LookupTargetConfig")
-                    .configure(b -> b.yaml.file(runtimeYaml))
-                    .build();
+                    .build()
+                    .file(runtimeYaml);
         }
     }
 
     @Konfig.Configuration
     static class CopySpec {
 
-        Konfig.ValueObject<CopyConfig> copyConfig() {
-            return Konfig.ValueObject.builder(CopyConfig.class)
-                    .template("templates/copy.yaml")
-                    .configure(builder -> builder.yaml.string("konfigOfCopyValue: original"))
-                    .build();
+        KonfigLoader<CopyConfig> copyConfig() {
+            KonfigLoader.Builder<CopyConfig> builder = Konfig.builder(CopyConfig.class)
+                    .template("templates/copy.yaml");
+            builder.yaml.string("konfigOfCopyValue: original");
+            return builder.build();
         }
     }
 
     @Konfig.Configuration
     static class ResourceSpec {
 
-        Konfig.ValueObject<ResourceConfig> resourceConfig() {
-            return Konfig.ValueObject.builder(ResourceConfig.class)
+        KonfigLoader<ResourceConfig> resourceConfig() {
+            return Konfig.builder(ResourceConfig.class)
                     .resource("config/xml/nested.xml")
                     .build();
         }

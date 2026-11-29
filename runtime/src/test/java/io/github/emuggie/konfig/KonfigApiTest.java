@@ -19,37 +19,37 @@ class KonfigApiTest {
 
     @Test
     void registersSpecOnFirstAccessAndReusesTheDefinition() throws Exception {
-        Konfig.ValueObject<FixtureConfig> first =
-                Konfig.valueObject(FixtureSpec.class, "fixtureConfig", FixtureConfig.class);
+        KonfigLoader<FixtureConfig> first =
+                Konfig.getLoader(FixtureSpec.class, "fixtureConfig", FixtureConfig.class);
 
         assertEquals(new FixtureConfig("fixture"), first.build());
-        assertSame(first, Konfig.valueObject(FixtureSpec.class, "fixtureConfig", FixtureConfig.class));
+        assertSame(first, Konfig.getLoader(FixtureSpec.class, "fixtureConfig", FixtureConfig.class));
     }
 
     @Test
     void explicitRegistrationIsIdempotent() throws Exception {
         Konfig.register(FixtureSpec.class, FixtureSpec.class);
-        Konfig.ValueObject<FixtureConfig> valueObject =
-                Konfig.valueObject(FixtureSpec.class, "fixtureConfig", FixtureConfig.class);
+        KonfigLoader<FixtureConfig> loader =
+                Konfig.getLoader(FixtureSpec.class, "fixtureConfig", FixtureConfig.class);
 
-        assertEquals(new FixtureConfig("fixture"), valueObject.build());
+        assertEquals(new FixtureConfig("fixture"), loader.build());
     }
 
     @Test
     void sameTargetTypeMayBeUsedBySeveralMethods() throws Exception {
         assertEquals(new SharedConfig("first"),
-                Konfig.valueObject(SharedSpec.class, "first", SharedConfig.class).build());
+                Konfig.getLoader(SharedSpec.class, "first", SharedConfig.class).build());
         assertEquals(new SharedConfig("second"),
-                Konfig.valueObject(SharedSpec.class, "second", SharedConfig.class).build());
+                Konfig.getLoader(SharedSpec.class, "second", SharedConfig.class).build());
     }
 
     @Test
     void rejectsUnknownMethodAndMismatchedTargetType() {
         IllegalArgumentException unknown = assertThrows(IllegalArgumentException.class,
-                () -> Konfig.valueObject(SharedSpec.class, "missing", SharedConfig.class));
+                () -> Konfig.getLoader(SharedSpec.class, "missing", SharedConfig.class));
         assertTrue(unknown.getMessage().contains("missing"));
         assertThrows(IllegalArgumentException.class,
-                () -> Konfig.valueObject(SharedSpec.class, "first", FixtureConfig.class));
+                () -> Konfig.getLoader(SharedSpec.class, "first", FixtureConfig.class));
     }
 
     @Test
@@ -61,7 +61,7 @@ class KonfigApiTest {
     void verifiesTemplateCompatibilityWhenRegistering() {
         assertThrows(KonfigCompatibilityException.class, () -> Konfig.register(IncompatibleSpec.class));
         assertThrows(KonfigCompatibilityException.class,
-                () -> Konfig.valueObject(IncompatibleSpec.class, "incompatible", SharedConfig.class));
+                () -> Konfig.getLoader(IncompatibleSpec.class, "incompatible", SharedConfig.class));
     }
 
     @Test
@@ -74,31 +74,31 @@ class KonfigApiTest {
     @Konfig.Configuration
     static class SharedSpec {
 
-        Konfig.ValueObject<SharedConfig> first() {
-            return Konfig.ValueObject.builder(SharedConfig.class)
-                    .configure(builder -> builder.yaml.string("value: first"))
-                    .build();
+        KonfigLoader<SharedConfig> first() {
+            KonfigLoader.Builder<SharedConfig> builder = Konfig.builder(SharedConfig.class);
+            builder.yaml.string("value: first");
+            return builder.build();
         }
 
-        Konfig.ValueObject<SharedConfig> second() {
-            return Konfig.ValueObject.builder(SharedConfig.class)
-                    .configure(builder -> builder.yaml.string("value: second"))
-                    .build();
+        KonfigLoader<SharedConfig> second() {
+            KonfigLoader.Builder<SharedConfig> builder = Konfig.builder(SharedConfig.class);
+            builder.yaml.string("value: second");
+            return builder.build();
         }
     }
 
     static class NotASpec {
 
-        Konfig.ValueObject<SharedConfig> config() {
-            return Konfig.ValueObject.builder(SharedConfig.class).build();
+        KonfigLoader<SharedConfig> config() {
+            return Konfig.builder(SharedConfig.class).build();
         }
     }
 
     @Konfig.Configuration
     static class IncompatibleSpec {
 
-        Konfig.ValueObject<SharedConfig> incompatible() {
-            return Konfig.ValueObject.builder(SharedConfig.class)
+        KonfigLoader<SharedConfig> incompatible() {
+            return Konfig.builder(SharedConfig.class)
                     .template("templates/bad.yaml")
                     .build();
         }
@@ -107,8 +107,8 @@ class KonfigApiTest {
     @Konfig.Configuration
     static class MissingTargetSpec {
 
-        Konfig.ValueObject<?> missing() {
-            return Konfig.ValueObject.builder().className("DoesNotExist").build();
+        KonfigLoader<?> missing() {
+            return Konfig.builder().className("DoesNotExist").build();
         }
     }
 

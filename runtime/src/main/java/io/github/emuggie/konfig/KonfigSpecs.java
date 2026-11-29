@@ -20,7 +20,7 @@ final class KonfigSpecs {
     record Entry(
             Class<?> specClass,
             Method method,
-            Konfig.ValueObject<?> data,
+            KonfigLoader<?> data,
             Class<?> declaredType,
             String targetClassName) {
 
@@ -69,7 +69,7 @@ final class KonfigSpecs {
             }
         }
         throw new IllegalArgumentException(
-                "No Konfig.ValueObject named '" + methodName + "' on " + specInstance.getClass().getName());
+                "No KonfigLoader named '" + methodName + "' on " + specInstance.getClass().getName());
     }
 
     static <T> T load(Object specInstance, String methodName, Class<T> expectedType)
@@ -94,7 +94,7 @@ final class KonfigSpecs {
             if (method.isSynthetic() || method.isBridge()) {
                 continue;
             }
-            if (!Konfig.ValueObject.class.isAssignableFrom(method.getReturnType())) {
+            if (!KonfigLoader.class.isAssignableFrom(method.getReturnType())) {
                 continue;
             }
             if (method.getParameterCount() != 0) {
@@ -120,10 +120,10 @@ final class KonfigSpecs {
                 }
                 target = resolvedInstance;
             }
-            Konfig.ValueObject<?> data = (Konfig.ValueObject<?>) method.invoke(target);
+            KonfigLoader<?> data = (KonfigLoader<?>) method.invoke(target);
             if (data == null) {
                 throw new IllegalStateException(
-                        "Method " + specClass.getName() + "#" + method.getName() + " returned null Konfig.ValueObject");
+                        "Method " + specClass.getName() + "#" + method.getName() + " returned null KonfigLoader");
             }
             entries.add(resolveEntry(specClass, method, data));
         }
@@ -148,7 +148,7 @@ final class KonfigSpecs {
         return constructor.newInstance();
     }
 
-    private static Entry resolveEntry(Class<?> specClass, Method method, Konfig.ValueObject<?> data) {
+    private static Entry resolveEntry(Class<?> specClass, Method method, KonfigLoader<?> data) {
         Class<?> declaredType = extractDeclaredType(method.getGenericReturnType(), data);
         if (declaredType != null) {
             return new Entry(specClass, method, data, declaredType, declaredType.getName());
@@ -156,7 +156,7 @@ final class KonfigSpecs {
         return new Entry(specClass, method, data, null, modelClassName(specClass, method, data));
     }
 
-    static String modelClassName(Class<?> specClass, Method method, Konfig.ValueObject<?> data) {
+    static String modelClassName(Class<?> specClass, Method method, KonfigLoader<?> data) {
         String packageName = basePackage(specClass, method);
         String className = data.className().orElseGet(() -> toPascalCase(method.getName()));
         return packageName.isEmpty() ? className : packageName + "." + className;
@@ -179,7 +179,7 @@ final class KonfigSpecs {
         return specPackage.isEmpty() ? "konfig" : specPackage + ".konfig";
     }
 
-    private static Class<?> extractDeclaredType(Type returnType, Konfig.ValueObject<?> data) {
+    private static Class<?> extractDeclaredType(Type returnType, KonfigLoader<?> data) {
         if (returnType instanceof ParameterizedType parameterizedType) {
             Type[] arguments = parameterizedType.getActualTypeArguments();
             if (arguments.length == 1) {
