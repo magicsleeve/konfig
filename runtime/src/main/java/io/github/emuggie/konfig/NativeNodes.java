@@ -4,7 +4,6 @@ import com.fasterxml.jackson.databind.JsonNode;
 import io.github.emuggie.konfig.deserializer.XmlDefaultDeserializer;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
 import org.w3c.dom.Element;
 import org.w3c.dom.Node;
 
@@ -84,9 +83,6 @@ final class NativeNodes {
     private static Object child(Object node, String key) {
         if (node instanceof JsonNode json) {
             return json.isObject() && json.has(key) ? json.get(key) : MISSING;
-        }
-        if (node instanceof Map<?, ?> mapping) {
-            return mapping.containsKey(key) ? mapping.get(key) : MISSING;
         }
         if (node instanceof Element element) {
             List<Element> matches = XmlDefaultDeserializer.childElements(element).stream()

@@ -117,27 +117,6 @@ final class StructuredConfigurationLoader {
         return node == null || node.isMissingNode() || node.isNull() ? DISTINCT_NODES.objectNode() : node;
     }
 
-    static Map<String, Object> loadYamlTree(InputStream input) throws IOException {
-        return treeMap(readTree(YAML_MAPPER, input), "YAML");
-    }
-
-    static Map<String, Object> loadJsonTree(InputStream input) throws IOException {
-        return treeMap(readTree(JSON_MAPPER, input), "JSON");
-    }
-
-    static Map<String, Object> loadTomlTree(InputStream input) throws IOException {
-        return treeMap(readTree(TOML_MAPPER, input), "TOML");
-    }
-
-    static Map<String, Object> loadXmlTree(InputStream input, String location) throws IOException {
-        Object root = XmlDefaultDeserializer.INSTANCE.deserialize(
-                parseXml(new InputSource(input), location).getDocumentElement());
-        if (root instanceof Map<?, ?> mapping) {
-            return normalizeTreeMap(mapping, "XML configuration keys must be strings");
-        }
-        return Map.of();
-    }
-
     private static JsonNode readTree(ObjectMapper mapper, InputStream input) throws IOException {
         JsonNode node = mapper.readTree(input);
         return node == null || node.isMissingNode() || node.isNull() ? mapper.createObjectNode() : node;

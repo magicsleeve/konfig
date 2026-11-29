@@ -7,7 +7,6 @@ import java.lang.reflect.Modifier;
 import java.lang.reflect.ParameterizedType;
 import java.lang.reflect.Type;
 import java.util.ArrayList;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -50,16 +49,6 @@ final class KonfigSpecs {
         return inspect(specClass, null);
     }
 
-    static Object load(Object specInstance) throws IOException, ReflectiveOperationException {
-        List<Entry> entries = inspect(specInstance);
-        if (entries.size() != 1) {
-            throw new IllegalStateException(
-                    "Expected exactly 1 @Konfig method on " + specInstance.getClass().getName()
-                            + ", found " + entries.size());
-        }
-        return entries.getFirst().load();
-    }
-
     static Object load(Object specInstance, String methodName)
             throws IOException, ReflectiveOperationException {
         Objects.requireNonNull(methodName, "methodName");
@@ -76,14 +65,6 @@ final class KonfigSpecs {
             throws IOException, ReflectiveOperationException {
         Objects.requireNonNull(expectedType, "expectedType");
         return expectedType.cast(load(specInstance, methodName));
-    }
-
-    static Map<String, Object> loadAll(Object specInstance) throws IOException, ReflectiveOperationException {
-        Map<String, Object> loaded = new LinkedHashMap<>();
-        for (Entry entry : inspect(specInstance)) {
-            loaded.put(entry.method().getName(), entry.load());
-        }
-        return loaded;
     }
 
     private static List<Entry> inspect(Class<?> specClass, Object instance) throws ReflectiveOperationException {

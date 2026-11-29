@@ -36,8 +36,4 @@ public record TemplateSchema(
     public List<TemplateDocument> documents(String format) {
         return documents.stream().filter(document -> document.format().equals(format)).toList();
     }
-
-    public List<String> declaringTemplates(String format, String key) {
-        return declarations.getOrDefault(format, Map.of()).getOrDefault(key, List.of());
-    }
 }
