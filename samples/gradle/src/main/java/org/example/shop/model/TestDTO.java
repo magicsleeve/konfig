@@ -2,7 +2,7 @@ package org.example.shop.model;
 import io.github.emuggie.konfig.Konfig;
 
 public class TestDTO {
-  @Konfig.Json(deserializer = )
+  @Konfig.Json
   private Data data;
 
   public Data getData() {

@@ -12,18 +12,18 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class MapPropertyTest {
 
     @Test
-    void acceptsMapEntriesNotListedInTheTemplate() throws Exception {
+    void acceptsAnyEntryKeyOfADeclaredMap() throws Exception {
         KonfigLoader.Builder<PaymentConfig> builder = Konfig.builder(PaymentConfig.class);
         builder.template("templates/map/payment.json");
         builder.json.string("{\"payment\":{\"provider\":\"toss\",\"fees\":{\"card\":2.0,\"crypto\":3.5}}}");
 
         PaymentConfig config = builder.build().build();
 
-        assertEquals(Map.of("card", 2.0, "bank", 0.8, "crypto", 3.5), config.payment().fees());
+        assertEquals(Map.of("card", 2.0, "crypto", 3.5), config.payment().fees());
     }
 
     @Test
-    void validatesMapEntriesAgainstTheTemplateExample() {
+    void validatesMapEntriesAgainstTheDeclaredValueType() {
         KonfigLoader.Builder<PaymentConfig> builder = Konfig.builder(PaymentConfig.class);
         builder.template("templates/map/payment.json");
         builder.json.string("{\"payment\":{\"fees\":{\"crypto\":\"free\"}}}");
@@ -50,7 +50,7 @@ class MapPropertyTest {
 
         RegionConfig config = builder.build().build();
 
-        assertEquals(List.of("kr", "us", "eu"), List.copyOf(config.regions().keySet()));
+        assertEquals(List.of("us", "eu"), List.copyOf(config.regions().keySet()));
         assertEquals(new Region("https://eu.example.com", 3), config.regions().get("eu"));
     }
 
@@ -66,7 +66,7 @@ class MapPropertyTest {
 
         AnnotatedMapConfig config = builder.build().build();
 
-        assertEquals(Map.of("card", 1.5, "bank", 0.5), config.fees());
+        assertEquals(Map.of("bank", 0.5), config.fees());
         assertEquals(Map.of("daily", 10, "monthly", 300), config.limits());
     }
 

@@ -12,7 +12,7 @@ class TomlSourcesTest {
     void parsesNestedTomlTablesInTemplates() throws Exception {
         var schema = Konfig.builder().template("templates/toml/server.toml").build().loadTemplateSchema();
 
-        assertInstanceOf(TemplateObject.class, schema.root().fields().get("server"));
+        assertInstanceOf(TemplateObject.class, schema.formatRoots().get("TOML").fields().get("server"));
     }
 
     @Test

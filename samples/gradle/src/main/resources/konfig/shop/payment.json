@@ -1,12 +1,12 @@
 {
   "payment": {
-    "provider": "toss",
-    "timeoutMillis": 3000,
-    "settlementLimit": 9000000000,
-    "sandbox": false,
-    "settlementCycle": "P1D",
-    "retry": { "max": 3, "backoffMillis": 250 },
-    "currencies": ["KRW", "USD"],
-    "fees": { "card": 1.5, "bank": 0.8 }
+    "provider": "String",
+    "timeoutMillis": "int",
+    "settlementLimit": "long",
+    "sandbox": "boolean",
+    "settlementCycle": "String",
+    "retry": { "max": "int", "backoffMillis": "long" },
+    "currencies": ["String"],
+    "fees": "Map<String, Double>"
   }
 }

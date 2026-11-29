@@ -1,1 +1,1 @@
-{"timeout":"PT5S","price":{"amount":1000,"currency":"KRW"},"server":{"host":"localhost"}}
+{"timeout":"String","price":{"amount":"long","currency":"String"},"server":{"host":"String"}}

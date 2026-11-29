@@ -1,1 +1,1 @@
-{"client":{"name":"default-client","timeout":5}}
+{"client":{"timeout":"int"}}

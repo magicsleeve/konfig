@@ -1,5 +1,5 @@
 {
-  "server": { "host": "localhost", "listen": { "port": 8080 } },
-  "admin": { "port": 9090 },
-  "literal": { "a.b": "dotted", "a": { "c": 1 } }
+  "server": { "host": "String", "listen": { "port": "int" } },
+  "admin": { "port": "int" },
+  "literal": { "a.b": "String", "a": { "c": "int" } }
 }

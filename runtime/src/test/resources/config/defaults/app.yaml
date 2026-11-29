@@ -1,0 +1,4 @@
+name: default-name
+port: 8080
+tags:
+  - default

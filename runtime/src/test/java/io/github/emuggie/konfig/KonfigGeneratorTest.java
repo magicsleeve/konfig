@@ -26,21 +26,21 @@ class KonfigGeneratorTest {
         Files.createDirectories(templates);
         Path template = templates.resolve("app.yaml");
         Files.writeString(template, """
-                serviceName: demo
+                serviceName: String
                 server:
-                  host: localhost
+                  host: String
                 """);
         Path extraTemplate = templates.resolve("extra.yaml");
         Files.writeString(extraTemplate, """
                 server:
-                  tls: true
+                  tls: boolean
                 servers:
-                  - name: primary
+                  - name: String
                 """);
         Path envTemplate = templates.resolve("application.env");
         Files.writeString(envTemplate, """
-                SERVER_PORT=8080
-                FEATURE_ENABLED=true
+                SERVER_PORT=int
+                FEATURE_ENABLED=Boolean
                 """);
         Path specSource = tempDir.resolve("spec-src/fixture/Spec.java");
         Files.createDirectories(specSource.getParent());
@@ -78,6 +78,9 @@ class KonfigGeneratorTest {
                     fixture.konfig.AppConfig config() throws Exception {
                         return fixture.konfig.Spec.appConfig().build();
                     }
+                    String host() throws Exception {
+                        return config().yaml().server().host();
+                    }
                 }
                 """);
         Path appOutput = tempDir.resolve("app-classes");
@@ -92,17 +95,83 @@ class KonfigGeneratorTest {
         String generated = Files.readString(generatedSource);
         assertTrue(generated.contains(
                 "@io.github.emuggie.konfig.Konfig.Yaml(name = \"serviceName\", relative = false) java.lang.String serviceName"));
+        assertTrue(generated.contains("public record AppConfig(Yaml yaml, Env env)"), generated);
         assertTrue(generated.contains(
-                "@io.github.emuggie.konfig.Konfig.SystemEnv(name = \"SERVER_PORT\") java.lang.Integer port"));
+                "@io.github.emuggie.konfig.Konfig.SystemEnv(name = \"SERVER_PORT\") int serverPort"), generated);
+        assertTrue(generated.contains(
+                "@io.github.emuggie.konfig.Konfig.SystemEnv(name = \"FEATURE_ENABLED\") java.lang.Boolean featureEnabled"));
         assertTrue(generated.contains("java.util.List<ServersItem> servers"));
-        assertTrue(generated.contains("java.lang.Integer port"));
-        assertTrue(generated.contains("java.lang.Boolean enabled"));
+        assertTrue(generated.contains("@io.github.emuggie.konfig.Konfig.Yaml(name = \"server.tls\", relative = false) boolean tls"));
         assertTrue(generated.contains("public record Server("));
         assertTrue(Files.exists(appOutput.resolve("fixture/Application.class")));
         String accessor = Files.readString(generatedOutput.resolve("fixture/konfig/Spec.java"));
         assertTrue(accessor.contains("KonfigLoader<fixture.konfig.AppConfig> appConfig()"));
         assertTrue(accessor.contains("Konfig.getLoader(fixture.Spec.class, \"appConfig\", fixture.konfig.AppConfig.class, "
                 + "SPEC.appConfig(), false)"));
+    }
+
+    @Test
+    void returnsMapsGroupedByFormatWithTemplateKeys() throws Exception {
+        Path templates = tempDir.resolve("templates");
+        Files.createDirectories(templates);
+        Files.writeString(templates.resolve("map.yaml"), "server:\n  host-name: String\n");
+        Files.writeString(templates.resolve("map.toml"), "[server]\nport = \"int\"\n");
+        Files.writeString(templates.resolve("values.yaml"), "server:\n  host-name: localhost\n");
+        Files.writeString(templates.resolve("values.toml"), "[server]\nport = 8080\n");
+        Path specSource = tempDir.resolve("spec-src/fixture/Spec.java");
+        Files.createDirectories(specSource.getParent());
+        Files.writeString(specSource, """
+                package fixture;
+                import io.github.emuggie.konfig.Konfig;
+                import io.github.emuggie.konfig.KonfigLoader;
+                import java.util.Map;
+                @Konfig.Configuration
+                public class Spec {
+                    public KonfigLoader<Map<String, Object>> serverMap() {
+                        return Konfig.<Map<String, Object>>builder()
+                                .templates("map.yaml", "map.toml")
+                                .resource("values.yaml")
+                                .resource("values.toml")
+                                .build();
+                    }
+                }
+                """);
+        Path specOutput = tempDir.resolve("spec-classes");
+        Files.createDirectories(specOutput);
+        String classpath = System.getProperty("java.class.path");
+        assertEquals(0, compile(List.of("-proc:none", "-classpath", classpath, "-d", specOutput.toString(),
+                specSource.toString())));
+        Path appSource = tempDir.resolve("app-src/fixture/Application.java");
+        Files.createDirectories(appSource.getParent());
+        Files.writeString(appSource, """
+                package fixture;
+                public class Application {
+                    public static Object load() throws Exception {
+                        return fixture.konfig.Spec.serverMap().build();
+                    }
+                }
+                """);
+        Path appOutput = tempDir.resolve("app-classes");
+        Files.createDirectories(appOutput);
+        Path generatedOutput = tempDir.resolve("generated");
+        KonfigGenerator.generate(List.of(specOutput), classpathOf(templates), generatedOutput);
+        assertEquals(0, compileApplication(specOutput, classpath, appOutput, appSource, generatedOutput, null));
+
+        try (var loader = new java.net.URLClassLoader(new java.net.URL[] {
+                appOutput.toUri().toURL(), specOutput.toUri().toURL(), templates.toUri().toURL()},
+                getClass().getClassLoader())) {
+            Thread thread = Thread.currentThread();
+            ClassLoader previous = thread.getContextClassLoader();
+            thread.setContextClassLoader(loader);
+            try {
+                Object map = loader.loadClass("fixture.Application").getMethod("load").invoke(null);
+                assertEquals(java.util.Map.of(
+                        "yaml", java.util.Map.of("server", java.util.Map.of("host-name", "localhost")),
+                        "toml", java.util.Map.of("server", java.util.Map.of("port", 8080))), map);
+            } finally {
+                thread.setContextClassLoader(previous);
+            }
+        }
     }
 
     @Test
@@ -159,7 +228,7 @@ class KonfigGeneratorTest {
                 """);
 
         assertNotEquals(0, result.exitCode());
-        assertTrue(result.output().contains("Key 'server.host' is declared in multiple templates"));
+        assertTrue(result.output().contains("Template key 'server.host' is declared by both JSON"), result.output());
     }
 
     @Test

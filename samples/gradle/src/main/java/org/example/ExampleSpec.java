@@ -10,12 +10,15 @@ public class ExampleSpec {
     public KonfigLoader<?> generated() {
         return Konfig.builder()
                 .templates("konfig/generated.yaml", "konfig/generated.json")
+                .resource("defaults/generated.yaml")
+                .resource("defaults/generated.json")
                 .build();
     }
 
     public KonfigLoader<ServerConfig> server() {
         return Konfig.builder(ServerConfig.class)
                 .templates("konfig/server.json", "konfig/server.env")
+                .resource("defaults/server.json")
                 .build();
     }
 
@@ -24,6 +27,8 @@ public class ExampleSpec {
         return Konfig.<Map<String, Object>>builder()
                 .className("ServerMapModel")
                 .templates("konfig/map.yaml", "konfig/map.toml")
+                .resource("defaults/map.yaml")
+                .resource("defaults/map.toml")
                 .build();
     }
 }

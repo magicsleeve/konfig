@@ -1,3 +1,2 @@
 client:
-  name: default-client
-  timeout: 5
+  name: String

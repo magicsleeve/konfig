@@ -85,7 +85,7 @@ class KonfigSpecsTest {
         KonfigLoader<StringDateConfig> data = builder.build();
 
         StringDateConfig loaded = data.load();
-        assertEquals("2026-11-28T12:00:00", loaded.createdAt());
+        assertEquals(java.time.LocalDateTime.parse("2026-11-28T12:00:00"), loaded.createdAt());
     }
 
     @Test
@@ -152,15 +152,16 @@ class KonfigSpecsTest {
         KonfigLoader<?> data = builder.build();
 
         TemplateSchema schema = data.loadTemplateSchema();
-        TemplateObject server = (TemplateObject) schema.root().fields().get("server");
+        TemplateObject properties = schema.formatRoots().get("PROPERTIES");
+        TemplateObject server = (TemplateObject) properties.fields().get("server");
         assertEquals(TemplateScalarType.INT, ((TemplateScalar) server.fields().get("port")).type());
         assertEquals(TemplateScalarType.BOOLEAN, ((TemplateScalar) server.fields().get("enabled")).type());
 
-        TemplateCollection servers = (TemplateCollection) schema.root().fields().get("servers");
+        TemplateCollection servers = (TemplateCollection) properties.fields().get("servers");
         TemplateObject serverItem = (TemplateObject) servers.element();
         assertEquals(TemplateScalarType.STRING, ((TemplateScalar) serverItem.fields().get("name")).type());
 
-        TemplateScalar createdAt = (TemplateScalar) schema.root().fields().get("createdAt");
+        TemplateScalar createdAt = (TemplateScalar) schema.formatRoots().get("XML").fields().get("createdAt");
         assertEquals(TemplateScalarType.DATE_TIME, createdAt.type());
     }
 
@@ -205,18 +206,14 @@ class KonfigSpecsTest {
     }
 
     @Test
-    void parsesDotEnvTemplatesAsDirectEnvironmentVariablePaths() throws Exception {
+    void parsesDotEnvTemplatesAsEnvironmentVariableTypes() throws Exception {
         KonfigLoader.Builder<?> builder = Konfig.builder();
         builder.template("templates/application.env");
         TemplateSchema schema = builder.build().loadTemplateSchema();
 
-        TemplateObject server = (TemplateObject) schema.root().fields().get("server");
-        assertEquals(TemplateScalarType.STRING, ((TemplateScalar) server.fields().get("host")).type());
-        assertEquals(TemplateScalarType.INT, ((TemplateScalar) server.fields().get("port")).type());
-
-        TemplateObject app = (TemplateObject) schema.root().fields().get("app");
-        TemplateObject appServer = (TemplateObject) app.fields().get("server");
-        assertEquals(TemplateScalarType.STRING, ((TemplateScalar) appServer.fields().get("region")).type());
+        assertEquals("String", schema.environmentVariables().get("SERVER_HOST").typeName());
+        assertEquals("int", schema.environmentVariables().get("SERVER_PORT").typeName());
+        assertEquals("String", schema.environmentVariables().get("APP_SERVER_REGION").typeName());
     }
 
     private static KonfigLoader<CopyConfig> copyConfig() throws Exception {
@@ -355,7 +352,7 @@ class KonfigSpecsTest {
     record Endpoint(String name, int weight) {
     }
 
-    record StringDateConfig(String createdAt) {
+    record StringDateConfig(java.time.LocalDateTime createdAt) {
     }
 
     record MismatchedConfig(BadServer server) {

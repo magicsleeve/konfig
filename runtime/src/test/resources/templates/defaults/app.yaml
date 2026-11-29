@@ -1,6 +1,6 @@
-name: default-name
-port: 8080
-createdAt: DateTime
-description: null
+name: String
+port: int
+createdAt: LocalDateTime
+description: String
 tags:
-  - default
+  - String

@@ -107,6 +107,23 @@ public class AppSpec {
 }
 ```
 
+템플릿에는 값이 아니라 타입을 적습니다.
+
+```yaml
+# src/konfig/resources/application.yaml
+service-name: String
+server:
+  host: String
+  port: int
+  tags:
+    - String
+  limits: Map<String, Integer>
+  routes:
+    $key:
+      path: String
+      timeout: long
+```
+
 `src/konfig/resources/application.yaml`의 키와 타입으로 `com.example.konfig.AppConfig` record가 생성됩니다. 템플릿 경로는 classpath 루트 기준이며, 빌드 시에는 `src/konfig/resources`에서, 런타임에는 JAR 안의 리소스에서 같은 경로로 읽습니다. 함께 `com.example.konfig.AppSpec` 접근자가 생성되며, 런타임에는 이 접근자로 설정에 접근합니다. 실제 입력 source는 접근자 반환값에 지정합니다.
 
 ```java
@@ -117,7 +134,7 @@ AppConfig config = AppSpec.appConfig()
         .build();
 ```
 
-템플릿은 `.yaml`, `.yml`, `.json`, `.toml`, `.properties`, `.xml`, `.env` 파일을 지원합니다. 런타임 파일과 리소스는 YAML, JSON, TOML, XML, Properties 포맷을 지원하며 `.file(...)`과 `.resource(...)`가 확장자로 포맷을 선택합니다. TOML 문자열은 `builder.toml.string(...)`으로 전달할 수 있습니다. `.env` 템플릿은 `KEY=value` 형식이며 환경 변수 이름의 구분자를 속성 경로로 변환합니다. 예를 들어 `SERVER_HOST=localhost`는 `server.host` 필드가 됩니다. `env.prefix(...)`를 지정해도 템플릿 이름에서 prefix를 제거하지 않으며, 변수 치환은 수행하지 않습니다.
+템플릿은 `.yaml`, `.yml`, `.json`, `.toml`, `.properties`, `.xml`, `.env` 파일을 지원합니다. 런타임 파일과 리소스는 YAML, JSON, TOML, XML, Properties 포맷을 지원하며 `.file(...)`과 `.resource(...)`가 확장자로 포맷을 선택합니다. TOML 문자열은 `builder.toml.string(...)`으로 전달할 수 있습니다. `.env` 템플릿은 `KEY=타입` 형식입니다(예: `SERVER_PORT=int`). `env.prefix(...)`를 지정해도 템플릿 이름에서 prefix를 제거하지 않으며, 변수 치환은 수행하지 않습니다.
 
 플러그인이 처리하는 Spec의 각 설정 메서드는 `builder.template(path)`로 템플릿을 하나 이상 등록해야 합니다. 템플릿이 없는 설정은 빌드 오류입니다.
 
@@ -131,17 +148,19 @@ import io.github.emuggie.konfig.Konfig;
 
 public class Application {
     public static void main(String[] args) throws Exception {
-        AppConfig config = AppSpec.appConfig().build();
-        AppConfig overridden = AppSpec.appConfig()
+        AppConfig config = AppSpec.appConfig()
+                .resource("defaults/application.yaml")
                 .file("config/override.yaml")
                 .env()
                 .build();
-        System.out.println(config.server().host());
+        System.out.println(config.yaml().server().host());
     }
 }
 ```
 
-이 예제에서는 `application.properties`가 먼저 적용되고, YAML이 그 값을 덮어쓸 수 있으며, `APP_` 접두사가 붙은 환경 변수가 마지막에 적용됩니다. 해당 필드의 값이 후속 소스에 없으면 앞선 소스의 값이 유지됩니다.
+소스는 추가한 순서대로 적용되고 뒤 소스가 앞 값을 덮어씁니다. 해당 필드의 값이 후속 소스에 없으면 앞선 소스의 값이 유지됩니다.
+
+생성 record는 포맷별로 묶입니다. 위 템플릿이라면 `config.yaml().server().host()`, 환경 변수 템플릿이 있으면 `config.env().serverPort()`처럼 접근합니다. 키를 다른 포맷 템플릿으로 옮기면 접근 경로도 바뀌는데, 포맷도 계약의 일부이기 때문입니다. 같은 포맷 안에서 키를 Java 식별자로 바꾼 결과가 겹치면(`service-name`과 `serviceName`) 빌드 오류입니다. `Map<String, Object>`를 반환하는 Spec은 같은 구조를 키 변환 없이 담습니다(`{yaml={server={host=...}}, env={...}}`).
 
 ## 생성 접근자와 레지스트리
 
@@ -173,11 +192,23 @@ public final class AppSpec {
 
 접근자가 반환하는 `KonfigLoader`는 불변입니다. `.file(...)`, `.resource(...)`, `.env()`는 소스를 추가한 복사본을 반환하고, `.build()`는 값을 적용한 뒤 Jakarta Bean Validation을 실행해 설정 객체를 반환합니다.
 
-템플릿은 앱 설정의 계약입니다. 앱이 읽는 모든 키는 필수 여부와 관계없이 템플릿에 선언되어야 하며, 환경 변수만 읽는 설정도 `.env` 템플릿을 지정해야 합니다. 템플릿은 키별 타입과 선언된 입력 포맷도 정합니다. JSON 템플릿에 선언된 키의 값은 JSON source에서 와야 하며, 같은 키의 YAML 값은 타입과 내용이 맞더라도 `.build()`에서 거부됩니다. 키가 없거나 값 타입이 맞지 않는 경우도 예외가 발생합니다.
+템플릿은 앱 설정의 계약입니다. 앱이 읽는 모든 키는 필수 여부와 관계없이 템플릿에 선언되어야 하며, 환경 변수만 읽는 설정도 `.env` 템플릿을 지정해야 합니다. 템플릿은 키별 타입과 선언된 입력 포맷도 정합니다. JSON 템플릿에 선언된 키의 값은 JSON source에서 와야 하며, 같은 키의 YAML 값은 타입과 내용이 맞더라도 `.build()`에서 거부됩니다. source에 템플릿에 없는 키가 있거나 값을 선언한 타입으로 해석할 수 없으면 예외가 발생합니다.
 
-템플릿 값은 초기값으로도 쓰입니다. `build()`는 템플릿 값을 먼저 적용한 뒤 추가한 source 순서대로 덮어씁니다. 타입 키워드(`DateTime`, `Date`, `Time`, `Instant`)와 `null`은 초기값을 두지 않는다는 뜻이라 적용하지 않습니다. 템플릿이 채운 컬렉션은 이후 source가 통째로 교체할 수 있으며, Map 필드의 템플릿 예시 엔트리는 source의 엔트리와 합쳐집니다. 생성 record에서 `null`로 선언한 키는 `String` 타입이 됩니다.
+### 템플릿 타입 표기
 
-키 어노테이션이 없는 필드의 키는 전체 템플릿 중 한 곳에만 선언해야 합니다. 템플릿 파일만 보고 값이 어디서 오는지 알 수 있게 하기 위해서입니다. 같은 값 키가 여러 템플릿에 있으면 빌드 시 생성 단계와 런타임 등록 시 오류가 발생합니다. 객체 키는 하위 키가 겹치지 않으면 여러 템플릿에 나눠 선언할 수 있으며 하나의 객체로 합쳐집니다. 같은 키를 한 템플릿은 객체로, 다른 템플릿은 값으로 선언하면 오류입니다.
+- 값 자리에는 Java 타입 이름만 적습니다(대소문자 구분): `int`, `Integer`, `long`, `Long`, `double`, `Double`, `boolean`, `Boolean`, `String`, `BigInteger`, `BigDecimal`, `LocalDate`, `LocalDateTime`, `LocalTime`, `Instant`
+- 숫자, 불리언, 일반 문자열 같은 리터럴 값과 `null`은 오류입니다.
+- 컬렉션은 원소 타입 하나를 적습니다: `["Integer"]`, `[{ "name": "String" }]`
+- Map은 값이 스칼라면 `"Map<String, Double>"`, 값이 객체면 `$key` 아래에 값 구조를 적습니다. XML의 객체 값 Map 표기는 아직 없습니다.
+- 사용자 타입의 필드 타입은 템플릿 타입과 정확히 같아야 합니다(`int`와 `Integer`는 다릅니다). 컬렉션 원소와 Map 값은 기본형과 래퍼를 같은 것으로 봅니다. enum 필드는 `String`으로 선언합니다.
+- 템플릿은 기본값을 주지 않습니다. 기본값은 별도 파일을 `resource(...)` 등으로 먼저 추가합니다. 이 파일도 일반 source라 템플릿 검증을 받습니다. 값이 없는 필드는 `null`(기본형은 기본값)입니다.
+
+### 키 점유 규칙
+
+- 같은 값 키는 전체 템플릿 중 한 곳에만 선언합니다. 같은 포맷 안이든 다른 포맷이든 겹치면 오류입니다. 객체 키는 하위 키가 겹치지 않으면 여러 템플릿(다른 포맷 포함)에 나눠 선언할 수 있습니다.
+- 한 템플릿 키에는 필드 하나만 묶을 수 있습니다(1 key → 1 field).
+- 템플릿의 모든 값 키는 어떤 필드에 묶여야 하고, 모든 필드는 템플릿 키를 가져야 합니다. 설정 값이 아닌 상태 관리용 필드는 `transient`로 표시하면 값 할당과 검증에서 빠집니다(POJO만 해당).
+- deserializer를 지정한 객체 필드는 그 키 아래 전체를 점유합니다. 그 객체의 하위 필드에 붙인 어노테이션이 점유된 영역 밖(다른 키나 포맷)을 가리키면 deserializer 결과에 그 값을 덧씌웁니다(mixin). 점유된 영역 안을 가리키면 오류입니다.
 
 ### 필드 키 어노테이션
 
@@ -202,7 +233,7 @@ record Server(
 - 키는 `name` → 어노테이션 `locator` → KonfigLoader의 포맷별 locator 순서로 정합니다. `name`을 생략하면 locator로 키를 찾습니다(아래 "키 탐색: Locator").
 - `relative`(기본값 `true`)이면 필드를 담은 객체의 경로 기준, `false`이면 템플릿 루트 기준 경로입니다. 키에 `.`이 포함되면 남은 경로 전체를 하나의 키로 먼저 찾고, 없으면 첫 `.` 앞 세그먼트로 내려가 같은 규칙을 반복합니다.
 - `@Konfig.SystemEnv`는 `env.prefix(...)`를 적용하지 않습니다. 이름은 `.env` 템플릿에 같은 이름으로 선언되어 있어야 합니다. 환경 변수에는 `locator` 속성이 없습니다.
-- 여러 필드를 같은 키에 묶을 수 있으며, 같은 키를 여러 템플릿에 선언한 경우에도 그 키에 묶인 필드가 모두 어노테이션을 가지면 허용됩니다.
+- 한 키에는 필드 하나만 묶을 수 있고, 같은 키를 여러 템플릿에 선언할 수 없습니다(키 점유 규칙).
 - 상위 객체 키는 템플릿에 없어도 됩니다. 컬렉션 원소 타입 안의 필드에는 아직 어노테이션을 쓸 수 없습니다.
 
 ### 값 deserializer
@@ -380,13 +411,12 @@ servers:
     port: 9090
 ```
 
-컬렉션 값은 하나의 source에서만 받을 수 있습니다. 앞선 source가 이미 채운 컬렉션을 뒤의 source가 다시 채우면 덮어쓰지 않고 오류가 발생합니다. 컬렉션 밖의 값은 뒤의 source가 덮어씁니다.
+컬렉션 값은 하나의 source에서만 받을 수 있습니다. 앞선 source가 이미 채운 컬렉션을 뒤의 source가 다시 채우면 덮어쓰지 않고 오류가 발생합니다. 기본값 파일도 일반 source라서, 기본값 파일이 채운 컬렉션을 뒤의 source가 다시 채워도 오류입니다. 컬렉션 밖의 값은 뒤의 source가 덮어씁니다.
 
-`Map<String, V>` 속성도 사용할 수 있습니다. 템플릿에서 Map 아래에 적은 키는 값 타입의 예시로만 쓰이며, 실제 source에는 템플릿에 없는 키를 넣을 수 있습니다. 각 값은 템플릿의 첫 번째 예시 값의 타입으로 검증합니다. Map 키는 `String`이어야 하고 값 타입은 구체적으로 선언해야 합니다. Map 엔트리는 source마다 합쳐지며, 같은 키는 뒤의 source가 덮어씁니다.
+`Map<String, V>` 속성도 사용할 수 있습니다. 템플릿에는 `Map<String, V>` 타입이나 `$key` 표기로 값 타입만 선언하며, source의 엔트리 키는 자유롭게 넣을 수 있습니다. 각 값은 선언한 값 타입으로 검증합니다. Map 키는 `String`이어야 하고 값 타입은 구체적으로 선언해야 합니다. Map 엔트리는 source마다 합쳐지며, 같은 키는 뒤의 source가 덮어씁니다.
 
 ```yaml
-fees:
-  card: 1.5
+fees: Map<String, Double>
 ```
 
 ```java

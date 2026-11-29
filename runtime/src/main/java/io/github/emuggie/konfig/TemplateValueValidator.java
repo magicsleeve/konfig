@@ -1,6 +1,7 @@
 package io.github.emuggie.konfig;
 
 import io.github.emuggie.konfig.schema.TemplateCollection;
+import io.github.emuggie.konfig.schema.TemplateMap;
 import io.github.emuggie.konfig.schema.TemplateNode;
 import io.github.emuggie.konfig.schema.TemplateObject;
 import io.github.emuggie.konfig.schema.TemplateScalar;
@@ -13,32 +14,26 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.util.ArrayList;
-import java.util.Date;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
 final class TemplateValueValidator {
 
-    record Exemptions(Set<String> mapKeys, Set<String> customKeys) {
+    record Exemptions(Set<String> customKeys) {
     }
 
     private TemplateValueValidator() {
     }
 
     static void validate(TemplateSchema schema, String format, String key, Object value, Exemptions exemptions) {
-        if (schema.isEmpty() || enclosing(key, exemptions.customKeys(), true) != null) {
+        if (schema.isEmpty() || within(key, exemptions.customKeys())) {
             return;
         }
         TemplateObject root = schema.formatRoots().getOrDefault(format, new TemplateObject(Map.of()));
         TemplatePath resolved = TemplatePath.resolve(root, key);
         if (resolved != null) {
             validateValue(schema, format, resolved.node(), key, value, exemptions);
-            return;
-        }
-        String mapKey = enclosing(key, exemptions.mapKeys(), false);
-        if (mapKey != null) {
-            validateMapEntry(schema, format, root, mapKey, key, value, exemptions);
             return;
         }
         List<String> otherFormats = new ArrayList<>();
@@ -61,45 +56,12 @@ final class TemplateValueValidator {
             throw invalid(name, TemplateSchemaParser.ENV, "environment variable is not declared by a .env template");
         }
         if (!matches(scalar.type(), value)) {
-            throw invalid(name, TemplateSchemaParser.ENV, "expected " + scalar.type() + " but got " + valueType(value));
+            throw invalid(name, TemplateSchemaParser.ENV, "expected " + scalar.typeName() + " but got " + valueType(value));
         }
     }
 
-    private static String enclosing(String key, Set<String> prefixes, boolean includeSelf) {
-        String found = null;
-        for (String prefix : prefixes) {
-            boolean matches = key.startsWith(prefix + ".") || (includeSelf && key.equals(prefix));
-            if (matches && (found == null || prefix.length() > found.length())) {
-                found = prefix;
-            }
-        }
-        return found;
-    }
-
-    private static void validateMapEntry(
-            TemplateSchema schema,
-            String format,
-            TemplateObject root,
-            String mapKey,
-            String key,
-            Object value,
-            Exemptions exemptions) {
-        TemplatePath map = TemplatePath.resolve(root, mapKey);
-        if (map == null || !(map.node() instanceof TemplateObject mapNode)) {
-            throw invalid(key, format, "key is not declared by the template");
-        }
-        if (mapNode.fields().isEmpty()) {
-            return;
-        }
-        String entryPath = key.substring(mapKey.length() + 1);
-        int separator = entryPath.indexOf('.');
-        String remainder = separator < 0 ? "" : entryPath.substring(separator);
-        TemplatePath example = TemplatePath.resolve(
-                root, mapKey + "." + mapNode.fields().keySet().iterator().next() + remainder);
-        if (example == null) {
-            throw invalid(key, format, "map entry does not match the template example");
-        }
-        validateValue(schema, format, example.node(), key, value, exemptions);
+    private static boolean within(String key, Set<String> prefixes) {
+        return prefixes.stream().anyMatch(prefix -> key.equals(prefix) || key.startsWith(prefix + "."));
     }
 
     private static void validateValue(
@@ -109,40 +71,48 @@ final class TemplateValueValidator {
             String key,
             Object value,
             Exemptions exemptions) {
-        if (node instanceof TemplateObject object) {
-            if (!(value instanceof Map<?, ?> mapping)) {
-                throw invalid(key, format, "expected an object");
-            }
-            boolean map = exemptions.mapKeys().contains(key);
-            for (Map.Entry<?, ?> entry : mapping.entrySet()) {
-                if (!(entry.getKey() instanceof String name) || (!map && !object.fields().containsKey(name))) {
-                    throw invalid(key + "." + entry.getKey(), format, "key is not declared by the template");
+        if (value == null) {
+            return;
+        }
+        switch (node) {
+            case TemplateObject object -> {
+                if (!(value instanceof Map<?, ?> mapping)) {
+                    throw invalid(key, format, "expected an object");
                 }
-                validate(schema, format, key + "." + name, entry.getValue(), exemptions);
+                for (Map.Entry<?, ?> entry : mapping.entrySet()) {
+                    if (!(entry.getKey() instanceof String name) || !object.fields().containsKey(name)) {
+                        throw invalid(key + "." + entry.getKey(), format, "key is not declared by the template");
+                    }
+                    validate(schema, format, key + "." + name, entry.getValue(), exemptions);
+                }
             }
-            return;
-        }
-        if (node instanceof TemplateCollection) {
-            if (!(value instanceof List<?> items)) {
-                throw invalid(key, format, "expected a list");
+            case TemplateMap map -> {
+                if (!(value instanceof Map<?, ?> mapping)) {
+                    throw invalid(key, format, "expected a map");
+                }
+                for (Map.Entry<?, ?> entry : mapping.entrySet()) {
+                    validateValue(schema, format, map.value(), key + "." + entry.getKey(), entry.getValue(), exemptions);
+                }
             }
-            for (int index = 0; index < items.size(); index++) {
-                validate(schema, format, key + "." + index, items.get(index), exemptions);
+            case TemplateCollection collection -> {
+                if (!(value instanceof List<?> items)) {
+                    throw invalid(key, format, "expected a list");
+                }
+                for (int index = 0; index < items.size(); index++) {
+                    validateValue(schema, format, collection.element(), key + "." + index, items.get(index), exemptions);
+                }
             }
-            return;
-        }
-        TemplateScalar scalar = (TemplateScalar) node;
-        if (!matches(scalar.type(), value)) {
-            throw invalid(key, format, "expected " + scalar.type() + " but got " + valueType(value));
+            case TemplateScalar scalar -> {
+                if (!matches(scalar.type(), value)) {
+                    throw invalid(key, format, "expected " + scalar.typeName() + " but got " + valueType(value));
+                }
+            }
         }
     }
 
     private static boolean matches(TemplateScalarType type, Object value) {
-        if (type == TemplateScalarType.UNKNOWN) {
-            return true;
-        }
         if (value == null) {
-            return false;
+            return true;
         }
         String text = value instanceof CharSequence ? value.toString().trim() : null;
         try {
@@ -158,17 +128,15 @@ final class TemplateValueValidator {
                                 && isExactInteger(number, Long.MIN_VALUE, Long.MAX_VALUE))
                         || (text != null && parsesLong(text));
                 case DOUBLE -> value instanceof Number || (text != null && parsesDouble(text));
-                case BIG_INTEGER -> value instanceof BigInteger
+                case BIG_INTEGER -> value instanceof BigInteger || (value instanceof Number number
+                                && isExactInteger(number, Long.MIN_VALUE, Long.MAX_VALUE))
                         || (text != null && parsesBigInteger(text));
                 case BIG_DECIMAL -> value instanceof BigDecimal || value instanceof Number
                         || (text != null && parsesBigDecimal(text));
-                case DATE_TIME -> value instanceof LocalDateTime || value instanceof Instant || value instanceof Date
-                        || (text != null && parsesDateTime(text));
-                case DATE -> value instanceof LocalDate || value instanceof Date || (text != null && parsesDate(text));
+                case DATE_TIME -> value instanceof LocalDateTime || (text != null && parsesDateTime(text));
+                case DATE -> value instanceof LocalDate || (text != null && parsesDate(text));
                 case TIME -> value instanceof LocalTime || (text != null && parsesTime(text));
-                case INSTANT -> value instanceof Instant || value instanceof LocalDateTime || value instanceof Date
-                        || (text != null && parsesInstant(text));
-                case UNKNOWN -> true;
+                case INSTANT -> value instanceof Instant || (text != null && parsesInstant(text));
             };
         } catch (RuntimeException ignored) {
             return false;
@@ -212,13 +180,8 @@ final class TemplateValueValidator {
     }
 
     private static boolean parsesDateTime(String value) {
-        try {
-            LocalDateTime.parse(value);
-            return true;
-        } catch (RuntimeException ignored) {
-            Instant.parse(value);
-            return true;
-        }
+        LocalDateTime.parse(value);
+        return true;
     }
 
     private static boolean parsesDate(String value) {

@@ -11,6 +11,5 @@ public enum TemplateScalarType {
     DATE_TIME,
     DATE,
     TIME,
-    INSTANT,
-    UNKNOWN
+    INSTANT
 }

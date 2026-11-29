@@ -1,7 +1,0 @@
-[client]
-name = "default-client"
-timeout = 5
-
-[server]
-host = "localhost"
-port = 8080

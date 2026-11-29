@@ -1,4 +1,4 @@
 server:
-  host: localhost
-  port: 8080
-missingField: value
+  host: String
+  port: int
+missingField: String

@@ -1,6 +1,7 @@
 package io.github.emuggie.konfig;
 
 import io.github.emuggie.konfig.schema.TemplateCollection;
+import io.github.emuggie.konfig.schema.TemplateMap;
 import io.github.emuggie.konfig.schema.TemplateNode;
 import io.github.emuggie.konfig.schema.TemplateObject;
 
@@ -29,6 +30,14 @@ record TemplatePath(TemplateNode node, String canonicalPath) {
                 return null;
             }
             return resolve(child, remaining.substring(separator + 1), join(canonical, segment));
+        }
+        if (node instanceof TemplateMap map) {
+            int separator = remaining.indexOf('.');
+            String entryPath = join(canonical, TemplateMap.KEY);
+            if (separator < 0) {
+                return new TemplatePath(map.value(), entryPath);
+            }
+            return resolve(map.value(), remaining.substring(separator + 1), entryPath);
         }
         if (node instanceof TemplateCollection collection) {
             int separator = remaining.indexOf('.');

@@ -10,8 +10,7 @@ public record PlatformConfig(
         @Konfig.SystemEnv(name = "DB_PASSWORD") String dbPassword,
         @Konfig.SystemEnv(name = "API_KEY") String apiKey,
         @Konfig.Properties(name = "rate.limit") int rateLimit,
-        @Konfig.Properties(name = "rate.burst") int rateBurst,
-        @Konfig.Toml(name = "database.url", relative = false) String primaryUrl) {
+        @Konfig.Properties(name = "rate.burst") int rateBurst) {
 
     public record FeatureFlag(String name, boolean enabled, int rollout) {
     }

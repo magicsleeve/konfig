@@ -36,39 +36,35 @@ class FieldKeyAnnotationTest {
         assertEquals("example.com", config.server().host());
         assertEquals(8443, config.server().port());
         assertEquals(9443, config.server().adminPort());
-        assertEquals(9443, config.server().healthPort());
         assertEquals(8001, config.legacyPort());
         assertEquals(path, config.path());
-        assertEquals(path, config.samePath());
         assertEquals(12, config.poolSize());
         assertEquals("from-literal", config.literal().dotted());
         assertEquals(7, config.literal().nested());
     }
 
     @Test
-    void allowsKeysDeclaredByMultipleTemplatesWhenEveryBoundFieldIsAnnotated() throws Exception {
+    void rejectsKeysDeclaredByMoreThanOneFormat() {
         KonfigLoader.Builder<PerFormatConfig> builder = Konfig.builder(PerFormatConfig.class);
         builder.templates("templates/format/server.json", "templates/format/server.yaml");
-        builder.json.string("{\"server\":{\"host\":\"json-host\",\"port\":1}}");
-        builder.yaml.string("server:\n  host: yaml-host\n  port: 2\n");
 
-        PerFormatConfig config = builder.build().build();
+        IllegalArgumentException exception = assertThrows(IllegalArgumentException.class,
+                () -> builder.build().build());
 
-        assertEquals("json-host", config.jsonHost());
-        assertEquals("yaml-host", config.yamlHost());
-        assertEquals(1, config.jsonPort());
-        assertEquals(2, config.yamlPort());
+        assertTrue(exception.getMessage().contains("Template key 'server.host' is declared by both JSON"),
+                exception.getMessage());
     }
 
     @Test
-    void rejectsUnannotatedKeysDeclaredByMultipleTemplates() {
-        KonfigLoader.Builder<ServerConfig> builder = Konfig.builder(ServerConfig.class);
-        builder.templates("templates/format/server.json", "templates/format/server.yaml");
+    void rejectsTwoPropertiesBoundToTheSameKey() {
+        KonfigLoader.Builder<SharedKeyConfig> builder = Konfig.builder(SharedKeyConfig.class);
+        builder.template("templates/format/server.json");
 
         KonfigCompatibilityException exception = assertThrows(KonfigCompatibilityException.class,
                 () -> builder.build().build());
 
-        assertTrue(exception.getMessage().contains("Key 'server.host' is declared in multiple templates"));
+        assertTrue(exception.getMessage().contains("Template key 'server.port' in JSON templates is bound to both"),
+                exception.getMessage());
     }
 
     @Test
@@ -153,7 +149,8 @@ class FieldKeyAnnotationTest {
         IllegalArgumentException exception = assertThrows(IllegalArgumentException.class,
                 () -> builder.build().build());
 
-        assertTrue(exception.getMessage().contains("Template key 'server' is declared as both an object and a value"));
+        assertTrue(exception.getMessage().contains("Template key 'server' is declared more than once in JSON templates"),
+                exception.getMessage());
     }
 
     @Test
@@ -171,7 +168,6 @@ class FieldKeyAnnotationTest {
             Server server,
             @Konfig.Yaml(name = "legacy.port") int legacyPort,
             @Konfig.SystemEnv(name = "PATH") String path,
-            @Konfig.SystemEnv(name = "PATH") String samePath,
             @Konfig.Properties(name = "pool.size") int poolSize,
             Literal literal) {
     }
@@ -179,8 +175,7 @@ class FieldKeyAnnotationTest {
     record Server(
             String host,
             @Konfig.Json(name = "listen.port") int port,
-            @Konfig.Json(name = "admin.port", relative = false) int adminPort,
-            @Konfig.Json(name = "admin.port", relative = false) int healthPort) {
+            @Konfig.Json(name = "admin.port", relative = false) int adminPort) {
     }
 
     record Literal(@Konfig.Json(name = "a.b") String dotted, @Konfig.Json(name = "a.c") int nested) {
@@ -191,6 +186,12 @@ class FieldKeyAnnotationTest {
             @Konfig.Yaml(name = "server.host") String yamlHost,
             @Konfig.Json(name = "server.port") int jsonPort,
             @Konfig.Yaml(name = "server.port") int yamlPort) {
+    }
+
+    record SharedKeyConfig(
+            @Konfig.Json(name = "server.host") String host,
+            @Konfig.Json(name = "server.port") int port,
+            @Konfig.Json(name = "server.port") int samePort) {
     }
 
     record ServerConfig(PlainServer server) {

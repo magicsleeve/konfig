@@ -61,13 +61,14 @@ class KonfigGradlePluginTest {
                         return Konfig.builder()
                             .template("app.yaml")
                             .build()
-                            .file("src/konfig/resources/app.yaml");
+                            .file("src/konfig/resources/app-values.yaml");
                     }
                 }
                 """);
         Path template = tempDir.resolve("src/konfig/resources/app.yaml");
         Files.createDirectories(template.getParent());
-        Files.writeString(template, "serviceName: sample\n");
+        Files.writeString(template, "serviceName: String\n");
+        Files.writeString(template.resolveSibling("app-values.yaml"), "serviceName: sample\n");
 
         Path appSource = tempDir.resolve("src/main/java/example/Application.java");
         Files.createDirectories(appSource.getParent());
@@ -78,7 +79,7 @@ class KonfigGradlePluginTest {
                 class Application {
                     public static void main(String[] args) throws Exception {
                         example.konfig.AppConfig config = example.konfig.AppSpec.appConfig().build();
-                        if (!"sample".equals(config.serviceName())) {
+                        if (!"sample".equals(config.yaml().serviceName())) {
                             throw new IllegalStateException("Generated config was not loaded");
                         }
                     }
@@ -180,7 +181,7 @@ class KonfigGradlePluginTest {
                 import io.github.emuggie.konfig.KonfigLoader;
                 class Application {
                     public static void main(String[] args) throws Exception {
-                        String value = library.konfig.LibrarySpec.libraryConfig().build().value();
+                        String value = library.konfig.LibrarySpec.libraryConfig().build().xml().value();
                         if (!"from-library".equals(value)) {
                             throw new IllegalStateException("Dependency JAR config was not loaded");
                         }
@@ -243,14 +244,15 @@ class KonfigGradlePluginTest {
                         return Konfig.builder().template("app.yaml").build();
                     }
                     public KonfigLoader<Explicit> explicit() {
-                        return Konfig.builder(Explicit.class).template("app.yaml").build();
+                        return Konfig.builder(Explicit.class).template("explicit.yaml").build();
                     }
-                    public record Explicit(String first, String second) {}
+                    public record Explicit(String first) {}
                 }
                 """);
         Path template = tempDir.resolve("src/konfig/resources/app.yaml");
         Files.createDirectories(template.getParent());
-        Files.writeString(template, "first: one\n");
+        Files.writeString(template, "first: String\n");
+        Files.writeString(template.resolveSibling("explicit.yaml"), "first: String\n");
         Path appSource = tempDir.resolve("src/main/java/example/Application.java");
         Files.createDirectories(appSource.getParent());
         Files.writeString(appSource, """
@@ -269,7 +271,7 @@ class KonfigGradlePluginTest {
         Path generated = tempDir.resolve("build/generated/sources/konfig/java/main/example/konfig/Generated.java");
         assertTrue(!Files.readString(generated).contains("second"));
 
-        Files.writeString(template, "first: one\nsecond: two\n");
+        Files.writeString(template, "first: String\nsecond: String\n");
         runner.build();
         assertTrue(Files.readString(generated).contains("java.lang.String second"));
     }

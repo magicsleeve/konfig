@@ -7,21 +7,17 @@ import java.util.Map;
 import java.util.Objects;
 
 public record TemplateSchema(
-        TemplateObject root,
         Map<String, TemplateObject> formatRoots,
         Map<String, TemplateScalar> environmentVariables,
         Map<String, Map<String, List<String>>> declarations,
-        Map<String, KeyOrigin> origins,
-        Map<String, List<String>> duplicateKeys,
         List<TemplateDocument> documents) {
 
-    public static final TemplateSchema EMPTY = new TemplateSchema(
-            new TemplateObject(Map.of()), Map.of(), Map.of(), Map.of(), Map.of(), Map.of(), List.of());
+    public static final TemplateSchema EMPTY = new TemplateSchema(Map.of(), Map.of(), Map.of(), List.of());
 
     public TemplateSchema {
-        Objects.requireNonNull(root, "root");
-        formatRoots = Map.copyOf(Objects.requireNonNull(formatRoots, "formatRoots"));
-        environmentVariables = Map.copyOf(Objects.requireNonNull(environmentVariables, "environmentVariables"));
+        formatRoots = Collections.unmodifiableMap(new LinkedHashMap<>(Objects.requireNonNull(formatRoots, "formatRoots")));
+        environmentVariables = Collections.unmodifiableMap(
+                new LinkedHashMap<>(Objects.requireNonNull(environmentVariables, "environmentVariables")));
         Map<String, Map<String, List<String>>> declarationCopy = new LinkedHashMap<>();
         Objects.requireNonNull(declarations, "declarations").forEach((format, keys) -> {
             Map<String, List<String>> keyCopy = new LinkedHashMap<>();
@@ -29,11 +25,6 @@ public record TemplateSchema(
             declarationCopy.put(format, Collections.unmodifiableMap(keyCopy));
         });
         declarations = Collections.unmodifiableMap(declarationCopy);
-        origins = Collections.unmodifiableMap(new LinkedHashMap<>(Objects.requireNonNull(origins, "origins")));
-        Map<String, List<String>> duplicates = new LinkedHashMap<>();
-        Objects.requireNonNull(duplicateKeys, "duplicateKeys")
-                .forEach((key, templates) -> duplicates.put(key, List.copyOf(templates)));
-        duplicateKeys = Collections.unmodifiableMap(duplicates);
         documents = List.copyOf(Objects.requireNonNull(documents, "documents"));
     }
 

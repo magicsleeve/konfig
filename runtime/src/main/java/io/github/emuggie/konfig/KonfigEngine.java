@@ -119,8 +119,46 @@ final class KonfigEngine {
                 Map<String, Object> locators = new LinkedHashMap<>();
                 Map<String, String> keys = keysOf(key, field, propertyPath, schema, locators);
                 bindings.add(new Binding(List.copyOf(path), childPath, key, keys, locators));
+                if (!isLeaf(field.getType())) {
+                    collectMixinBindings(field.getType(), childPath, path, visiting, schema, bindings);
+                }
             } else if (key == null) {
                 collectBindings(field.getType(), childPath, path, visiting, schema, bindings);
+            }
+            path.removeLast();
+        }
+        visiting.remove(type);
+    }
+
+    private void collectMixinBindings(
+            Class<?> type,
+            String propertyPath,
+            List<Field> path,
+            Set<Class<?>> visiting,
+            TemplateSchema schema,
+            List<Binding> bindings) {
+        if (!visiting.add(type)) {
+            throw new IllegalArgumentException("Cyclic property type " + type.getName() + " at " + propertyPath);
+        }
+        for (Field field : propertiesOf(type)) {
+            FieldKey key = FieldKey.of(field);
+            if (key == null && isLeaf(field.getType())) {
+                continue;
+            }
+            path.add(field);
+            String childPath = propertyPath + "." + field.getName();
+            if (key == null) {
+                collectMixinBindings(field.getType(), childPath, path, visiting, schema, bindings);
+            } else {
+                if (!key.customDeserializer() && !isLeaf(field.getType())) {
+                    throw new IllegalArgumentException(objectAnnotationMessage(field));
+                }
+                Map<String, Object> locators = new LinkedHashMap<>();
+                Map<String, String> keys = keysOf(key, field, propertyPath, schema, locators);
+                bindings.add(new Binding(List.copyOf(path), childPath, key, keys, locators));
+                if (!isLeaf(field.getType())) {
+                    collectMixinBindings(field.getType(), childPath, path, visiting, schema, bindings);
+                }
             }
             path.removeLast();
         }
@@ -316,23 +354,14 @@ final class KonfigEngine {
 
     private TemplateValueValidator.Exemptions exemptions(
             List<Binding> bindings, String format, TemplateSchema schema) {
-        Set<String> mapKeys = new LinkedHashSet<>();
         Set<String> customKeys = new LinkedHashSet<>();
         for (Binding binding : bindings) {
-            if (!binding.accepts(format, schema)) {
-                continue;
-            }
             String key = binding.key(format);
-            if (key == null) {
-                continue;
-            }
-            if (binding.custom()) {
+            if (key != null && binding.custom() && binding.accepts(format, schema)) {
                 customKeys.add(key);
-            } else if (isMapField(binding.field())) {
-                mapKeys.add(key);
             }
         }
-        return new TemplateValueValidator.Exemptions(mapKeys, customKeys);
+        return new TemplateValueValidator.Exemptions(customKeys);
     }
 
     private static boolean hasValueAt(Set<String> keys, String key) {
@@ -524,12 +553,43 @@ final class KonfigEngine {
             List<Field> childPath = new ArrayList<>(path);
             childPath.add(field);
             if (values.containsKey(childPath)) {
-                resolved.put(field, values.get(childPath));
-            } else if (!isValueField(field)) {
+                Object value = values.get(childPath);
+                resolved.put(field, value != null && !isLeaf(field.getType()) && hasValuesBelow(values, childPath)
+                        ? overlay(value, field.getType(), childPath, values)
+                        : value);
+            } else if (!isValueField(field) || (!isLeaf(field.getType()) && hasValuesBelow(values, childPath))) {
                 resolved.put(field, instantiate(field.getType(), childPath, values));
             }
         }
         return ValueConverter.createInstance(type, fields, resolved);
+    }
+
+    private Object overlay(Object base, Class<?> type, List<Field> path, Map<List<Field>, Object> values)
+            throws ReflectiveOperationException {
+        List<Field> fields = propertiesOf(type);
+        Map<Field, Object> resolved = new LinkedHashMap<>();
+        for (Field field : fields) {
+            List<Field> childPath = new ArrayList<>(path);
+            childPath.add(field);
+            field.setAccessible(true);
+            Object current = field.get(base);
+            if (values.containsKey(childPath)) {
+                Object value = values.get(childPath);
+                resolved.put(field, value != null && !isLeaf(field.getType()) && hasValuesBelow(values, childPath)
+                        ? overlay(value, field.getType(), childPath, values)
+                        : value);
+            } else if (current != null && !isLeaf(field.getType()) && hasValuesBelow(values, childPath)) {
+                resolved.put(field, overlay(current, field.getType(), childPath, values));
+            } else {
+                resolved.put(field, current);
+            }
+        }
+        return ValueConverter.createInstance(type, fields, resolved);
+    }
+
+    private static boolean hasValuesBelow(Map<List<Field>, Object> values, List<Field> path) {
+        return values.keySet().stream().anyMatch(candidate ->
+                candidate.size() > path.size() && candidate.subList(0, path.size()).equals(path));
     }
 
     static boolean isValueField(Field field) {
@@ -552,7 +612,8 @@ final class KonfigEngine {
             fields.addAll(propertiesOf(type.getSuperclass()));
         }
         for (Field field : type.getDeclaredFields()) {
-            if (!Modifier.isStatic(field.getModifiers()) && !field.isSynthetic()) {
+            if (!Modifier.isStatic(field.getModifiers()) && !Modifier.isTransient(field.getModifiers())
+                    && !field.isSynthetic()) {
                 fields.add(field);
             }
         }

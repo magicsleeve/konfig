@@ -1,3 +1,3 @@
 {
-  "app": { "name": "svc", "port": 1, "retries": 1, "enabled": true, "debug": true }
+  "app": { "name": "String", "port": "int", "retries": "int", "enabled": "boolean", "debug": "boolean" }
 }

@@ -1,38 +1,34 @@
 package org.example;
 
 import io.github.emuggie.konfig.Konfig;
+import io.github.emuggie.konfig.KonfigLoader;
 import java.util.Map;
 import org.example.model.ServerConfig;
 
 @Konfig.Configuration
 public class ExampleSpec {
-    public Konfig.ValueObject<?> generated() {
-        return Konfig.ValueObject.builder()
-                .templates(
-                        "konfig/generated.yaml",
-                        "konfig/generated.json",
-                        "konfig/generated.toml",
-                        "konfig/generated.properties",
-                        "konfig/generated.xml")
+    public KonfigLoader<?> generated() {
+        return Konfig.builder()
+                .templates("konfig/generated.yaml", "konfig/generated.json")
+                .resource("defaults/generated.yaml")
+                .resource("defaults/generated.json")
                 .build();
     }
 
-    public Konfig.ValueObject<ServerConfig> server() {
-        return Konfig.ValueObject.builder(ServerConfig.class)
-                .templates(
-                        "konfig/server.yaml",
-                        "konfig/server.json",
-                        "konfig/server.toml",
-                        "konfig/server.properties",
-                        "konfig/server.xml",
-                        "konfig/server.env")
+    public KonfigLoader<ServerConfig> server() {
+        return Konfig.builder(ServerConfig.class)
+                .templates("konfig/server.json", "konfig/server.properties")
+                .resource("defaults/server.json")
+                .resource("defaults/server.properties")
                 .build();
     }
 
-    public Konfig.ValueObject<Map<String, Object>> serverMap() {
-        return Konfig.ValueObject.<Map<String, Object>>builder()
+    public KonfigLoader<Map<String, Object>> serverMap() {
+        return Konfig.<Map<String, Object>>builder()
                 .className("ServerMapModel")
-                .templates("konfig/map.yaml", "konfig/map.json", "konfig/map.toml", "konfig/map.properties", "konfig/map.xml")
+                .templates("konfig/map.yaml", "konfig/map.toml")
+                .resource("defaults/map.yaml")
+                .resource("defaults/map.toml")
                 .build();
     }
 }

@@ -1,8 +1,8 @@
 [database]
-url = "jdbc:postgresql://localhost/shop"
-poolSize = 10
-maxLifetimeMillis = 1800000
+url = "String"
+poolSize = "int"
+maxLifetimeMillis = "long"
 
 [cache]
-ttlSeconds = 60
-nodes = ["cache-1", "cache-2"]
+ttlSeconds = "int"
+nodes = ["String"]

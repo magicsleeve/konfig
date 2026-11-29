@@ -1,4 +1,4 @@
 {
-  "legacy": { "server": { "port": 8080 } },
-  "name": "svc"
+  "legacy": { "server": { "port": "int" } },
+  "name": "String"
 }

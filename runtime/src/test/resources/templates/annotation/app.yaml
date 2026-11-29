@@ -1,2 +1,2 @@
 legacy:
-  port: 8000
+  port: int

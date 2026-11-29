@@ -12,6 +12,11 @@ import io.github.emuggie.konfig.locator.PropertiesLocator;
 import io.github.emuggie.konfig.locator.TomlLocator;
 import io.github.emuggie.konfig.locator.XmlLocator;
 import io.github.emuggie.konfig.locator.YamlLocator;
+import io.github.emuggie.konfig.schema.TemplateCollection;
+import io.github.emuggie.konfig.schema.TemplateMap;
+import io.github.emuggie.konfig.schema.TemplateNode;
+import io.github.emuggie.konfig.schema.TemplateObject;
+import io.github.emuggie.konfig.schema.TemplateScalar;
 import io.github.emuggie.konfig.schema.TemplateSchema;
 import jakarta.validation.ConstraintViolationException;
 import jakarta.validation.Validation;
@@ -191,7 +196,7 @@ public final class KonfigLoader<T> {
     T load() throws IOException, ReflectiveOperationException {
         if (targetType != null && Map.class.isAssignableFrom(targetType) && modelClassName != null) {
             Class<?> modelType = Class.forName(modelClassName, true, Konfig.defaultClassLoader());
-            return (T) toMap(loadWithoutCompatibilityCheck(modelType));
+            return (T) toMap(loadWithoutCompatibilityCheck(modelType), loadTemplateSchema(modelType.getClassLoader()));
         }
         if (targetType != null && targetType != Object.class && !Map.class.isAssignableFrom(targetType)) {
             return load(targetType);
@@ -203,32 +208,59 @@ public final class KonfigLoader<T> {
         throw new IllegalStateException("Target type is not specified; call load(Class) or resolve via KonfigSpecs");
     }
 
-    private static Object toMap(Object value) throws ReflectiveOperationException {
-        if (value == null || value instanceof String || value instanceof Number || value instanceof Boolean) {
-            return value;
-        }
-        if (value instanceof Map<?, ?> mapping) {
-            Map<String, Object> result = new java.util.LinkedHashMap<>();
-            for (Map.Entry<?, ?> entry : mapping.entrySet()) {
-                result.put(String.valueOf(entry.getKey()), toMap(entry.getValue()));
+    private static Object toMap(Object model, TemplateSchema schema) throws ReflectiveOperationException {
+        Map<String, Object> result = new java.util.LinkedHashMap<>();
+        var components = model.getClass().getRecordComponents();
+        int index = 0;
+        for (String format : TemplateSchemaParser.groupFormats(schema)) {
+            Object group = components[index++].getAccessor().invoke(model);
+            if (TemplateSchemaParser.ENV.equals(format)) {
+                Map<String, Object> variables = new java.util.LinkedHashMap<>();
+                var variableComponents = group.getClass().getRecordComponents();
+                int variableIndex = 0;
+                for (String name : schema.environmentVariables().keySet()) {
+                    variables.put(name, variableComponents[variableIndex++].getAccessor().invoke(group));
+                }
+                result.put(TemplateSchemaParser.groupName(format), variables);
+            } else {
+                result.put(TemplateSchemaParser.groupName(format), toMap(group, schema.formatRoots().get(format)));
             }
-            return result;
         }
-        if (value instanceof List<?> items) {
-            List<Object> result = new ArrayList<>(items.size());
-            for (Object item : items) {
-                result.add(toMap(item));
+        return result;
+    }
+
+    private static Object toMap(Object value, TemplateNode node) throws ReflectiveOperationException {
+        if (value == null) {
+            return null;
+        }
+        switch (node) {
+            case TemplateObject object -> {
+                Map<String, Object> result = new java.util.LinkedHashMap<>();
+                var components = value.getClass().getRecordComponents();
+                int index = 0;
+                for (Map.Entry<String, TemplateNode> field : object.fields().entrySet()) {
+                    result.put(field.getKey(), toMap(components[index++].getAccessor().invoke(value), field.getValue()));
+                }
+                return result;
             }
-            return result;
-        }
-        if (value.getClass().isRecord()) {
-            Map<String, Object> result = new java.util.LinkedHashMap<>();
-            for (var component : value.getClass().getRecordComponents()) {
-                result.put(component.getName(), toMap(component.getAccessor().invoke(value)));
+            case TemplateCollection collection -> {
+                List<Object> result = new ArrayList<>();
+                for (Object item : (List<?>) value) {
+                    result.add(toMap(item, collection.element()));
+                }
+                return result;
             }
-            return result;
+            case TemplateMap map -> {
+                Map<String, Object> result = new java.util.LinkedHashMap<>();
+                for (Map.Entry<?, ?> entry : ((Map<?, ?>) value).entrySet()) {
+                    result.put(String.valueOf(entry.getKey()), toMap(entry.getValue(), map.value()));
+                }
+                return result;
+            }
+            case TemplateScalar ignored -> {
+                return value;
+            }
         }
-        return value;
     }
 
     <R> R load(Class<R> clazz) throws IOException, ReflectiveOperationException {
@@ -239,12 +271,6 @@ public final class KonfigLoader<T> {
         return loadWithoutCompatibilityCheck(clazz);
     }
 
-    private List<SourceStep> templateDefaultSteps() {
-        Builder<T> defaults = new Builder<>();
-        templatePaths.forEach(defaults::addTemplateDefaults);
-        return defaults.sources;
-    }
-
     <R> R loadWithoutCompatibilityCheck(Class<R> clazz) throws IOException, ReflectiveOperationException {
         Objects.requireNonNull(clazz, "clazz");
         KonfigEngine konfig = engine();
@@ -252,10 +278,8 @@ public final class KonfigLoader<T> {
                 ? TemplateSchema.EMPTY
                 : loadTemplateSchema(clazz.getClassLoader());
         BuildValues values = new BuildValues();
-        List<SourceStep> steps = new ArrayList<>(templateDefaultSteps());
-        steps.addAll(sources);
-        for (SourceStep step : steps) {
-            values.nextSource(step.templateDefaults());
+        for (SourceStep step : sources) {
+            values.nextSource();
             if (step.clearsEnvironment()) {
                 values.clearEnvironment();
                 continue;
@@ -283,7 +307,6 @@ public final class KonfigLoader<T> {
         private String className;
         private final KonfigSettings settings;
         private Validator validator;
-        private boolean templateDefaults;
 
         public final PropertySources property = new PropertySources();
         public final EnvironmentSources env = new EnvironmentSources();
@@ -429,7 +452,7 @@ public final class KonfigLoader<T> {
         }
 
         private void addSource(Source source, ConfigurationFormat format) {
-            sources.add(new SourceStep(source, false, false, format, templateDefaults));
+            sources.add(new SourceStep(source, false, false, format));
         }
 
         private void addEnvironmentSource(String prefix) {
@@ -438,8 +461,7 @@ public final class KonfigLoader<T> {
                             loadEnvironment(konfig, clazz, values, prefix, schema),
                     true,
                     false,
-                    ConfigurationFormat.ENV,
-                    false));
+                    ConfigurationFormat.ENV));
         }
 
         private void addStructuredSource(StructuredLoader loader, ConfigurationFormat format) {
@@ -450,53 +472,6 @@ public final class KonfigLoader<T> {
         private void addPropertiesSource(PropertiesLoader loader) {
             addSource((konfig, clazz, values, schema, sourceFormat) ->
                     konfig.applyProperties(clazz, loader.load(clazz), schema, values), ConfigurationFormat.PROPERTIES);
-        }
-
-        private void addTemplateDefaults(String templatePath) {
-            templateDefaults = true;
-            String fileName = templatePath.substring(templatePath.lastIndexOf('/') + 1).toLowerCase(Locale.ROOT);
-            if (fileName.endsWith(".yaml") || fileName.endsWith(".yml")) {
-                addStructuredSource(withoutTypeKeywords(resourceLoader(templatePath, StructuredConfigurationLoader::yaml)),
-                        ConfigurationFormat.YAML);
-            } else if (fileName.endsWith(".json")) {
-                addStructuredSource(withoutTypeKeywords(resourceLoader(templatePath, StructuredConfigurationLoader::json)),
-                        ConfigurationFormat.JSON);
-            } else if (fileName.endsWith(".toml")) {
-                addStructuredSource(withoutTypeKeywords(resourceLoader(templatePath, StructuredConfigurationLoader::toml)),
-                        ConfigurationFormat.TOML);
-            } else if (fileName.endsWith(".xml")) {
-                addStructuredSource(withoutTypeKeywords(resourceLoader(templatePath, StructuredConfigurationLoader::xml)),
-                        ConfigurationFormat.XML);
-            } else if (fileName.endsWith(".properties")) {
-                addPropertiesSource(clazz -> {
-                    java.util.Properties loaded = new java.util.Properties();
-                    try (InputStream input = openResource(clazz, templatePath)) {
-                        loaded.load(input);
-                    }
-                    loaded.values().removeIf(TemplateSchemaParser::containsTypeKeyword);
-                    return loaded;
-                });
-            } else if (fileName.endsWith(".env")) {
-                addSource((konfig, clazz, values, schema, format) -> {
-                    Map<String, String> entries;
-                    try (InputStream input = openResource(clazz, templatePath)) {
-                        entries = new java.util.LinkedHashMap<>(
-                                TemplateSchemaParser.parseEnvironmentEntries(templatePath, input));
-                    }
-                    entries.values().removeIf(TemplateSchemaParser::containsTypeKeyword);
-                    konfig.applyEnvironment(clazz, entries, "", schema, values);
-                }, ConfigurationFormat.ENV);
-            }
-            templateDefaults = false;
-        }
-
-        private static StructuredLoader withoutTypeKeywords(StructuredLoader loader) {
-            return clazz -> {
-                StructuredConfigurationLoader.SourceDocument document = loader.load(clazz);
-                Map<String, Object> loaded = new java.util.LinkedHashMap<>(document.values());
-                loaded.values().removeIf(value -> value == null || TemplateSchemaParser.containsTypeKeyword(value));
-                return new StructuredConfigurationLoader.SourceDocument(document.root(), loaded);
-            };
         }
 
         private static StructuredLoader resourceLoader(String resourcePath, ResourceLoader loader) {
@@ -577,7 +552,7 @@ public final class KonfigLoader<T> {
             }
 
             public EnvironmentSources none() {
-                sources.add(new SourceStep(null, false, true, null, false));
+                sources.add(new SourceStep(null, false, true, null));
                 return this;
             }
 
@@ -764,8 +739,7 @@ public final class KonfigLoader<T> {
             Source source,
             boolean environment,
             boolean clearsEnvironment,
-            ConfigurationFormat format,
-            boolean templateDefaults) {}
+            ConfigurationFormat format) {}
 
     private record PriorValue(boolean present, Object value) {}
 
@@ -781,16 +755,14 @@ public final class KonfigLoader<T> {
 
     private static final class BuildValues extends HashMap<List<Field>, Object> {
 
-        private static final int TEMPLATE_DEFAULTS = 0;
-
         private final Map<List<Field>, PriorValue> environmentValues = new HashMap<>();
         private final Map<List<Field>, Integer> collectionSources = new HashMap<>();
         private boolean environmentSource;
         private int source;
         private int sourceCount;
 
-        void nextSource(boolean templateDefaults) {
-            source = templateDefaults ? TEMPLATE_DEFAULTS : ++sourceCount;
+        void nextSource() {
+            source = ++sourceCount;
         }
         void setEnvironmentSource(boolean environmentSource) {
             this.environmentSource = environmentSource;
@@ -812,7 +784,7 @@ public final class KonfigLoader<T> {
         public Object put(List<Field> path, Object value) {
             if (KonfigEngine.isCollectionField(path.getLast())) {
                 Integer owner = collectionSources.put(path, source);
-                if (owner != null && owner != TEMPLATE_DEFAULTS && owner != source) {
+                if (owner != null && owner != source) {
                     throw new IllegalArgumentException("Collection '" + pathName(path)
                             + "' is already provided by an earlier source; collections cannot be overridden");
                 }

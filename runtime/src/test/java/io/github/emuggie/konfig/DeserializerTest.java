@@ -30,8 +30,14 @@ class DeserializerTest {
         builder.templates("templates/deserializer/app.json", "templates/deserializer/app.yaml",
                 "templates/deserializer/app.toml", "templates/deserializer/app.xml",
                 "templates/deserializer/app.properties", "templates/deserializer/app.env");
-        builder.json.string("{\"timeout\":\"PT30S\",\"price\":{\"amount\":2500,\"currency\":\"USD\"}}");
+        builder.json.string("{\"timeout\":\"PT30S\",\"price\":{\"amount\":2500,\"currency\":\"USD\"},"
+                + "\"server\":{\"host\":\"localhost\"}}");
+        builder.yaml.string("homepage: https://example.com\nservice-name: shop\n");
         builder.toml.string("[endpoint]\nhost = \"example.com\"\nport = 443\n");
+        builder.xml.string("<config><feature name=\"search\" enabled=\"true\"/></config>");
+        java.util.Properties properties = new java.util.Properties();
+        properties.setProperty("retry.delay", "PT1S");
+        builder.property.property(properties);
         builder.env.prefix("KONFIG_UNUSED_PREFIX");
 
         NativeConfig config = builder.build().build();

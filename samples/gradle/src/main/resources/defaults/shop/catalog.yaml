@@ -1,0 +1,8 @@
+catalog:
+  version: 3
+  published: true
+  sections:
+    - title: new-arrivals
+      size: 20
+    - title: best-sellers
+      size: 10

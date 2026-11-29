@@ -1,1 +1,1 @@
-{"payment":{"provider":"toss","fees":{"card":1.5,"bank":0.8}}}
+{"payment":{"provider":"String","fees":"Map<String, Double>"}}

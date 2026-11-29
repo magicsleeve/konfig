@@ -1,11 +1,11 @@
-service-name: sample
-created-at: DateTime
-release-date: Date
-daily-time: Time
+service-name: String
+created-at: LocalDateTime
+release-date: LocalDate
+daily-time: LocalTime
 timestamp: Instant
 server:
-  host: localhost
-  port: 8080
+  host: String
+  port: int
 endpoints:
-  - name: primary
-    weight: 10
+  - name: String
+    weight: int

@@ -1,4 +1,4 @@
 regions:
-  kr:
-    endpoint: https://kr.example.com
-    weight: 1
+  $key:
+    endpoint: String
+    weight: int

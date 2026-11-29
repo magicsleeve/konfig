@@ -20,6 +20,10 @@ class LocatorTest {
         KonfigLoader.Builder<LocatedConfig> builder = Konfig.builder(LocatedConfig.class);
         builder.templates("templates/locator/app.json", "templates/locator/app.xml", "templates/locator/app.properties");
         builder.json.string("{\"legacy\":{\"server\":{\"port\":9090}},\"name\":\"orders\"}");
+        builder.xml.string("<config><meta><owner>alice</owner></meta></config>");
+        java.util.Properties properties = new java.util.Properties();
+        properties.setProperty("db.url", "jdbc:h2:mem:app");
+        builder.property.property(properties);
 
         LocatedConfig config = builder.build().load();
 

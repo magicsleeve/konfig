@@ -1,9 +1,7 @@
 catalog:
-  version: 3
-  published: true
-  description: null
+  version: int
+  published: boolean
+  description: String
   sections:
-    - title: new-arrivals
-      size: 20
-    - title: best-sellers
-      size: 10
+    - title: String
+      size: int

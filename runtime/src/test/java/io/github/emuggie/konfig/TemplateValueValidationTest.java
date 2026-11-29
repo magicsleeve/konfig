@@ -40,7 +40,7 @@ class TemplateValueValidationTest {
         IllegalArgumentException exception = assertThrows(IllegalArgumentException.class,
                 () -> builder.build().build());
 
-        assertTrue(exception.getMessage().contains("expected INT but got String"));
+        assertTrue(exception.getMessage().contains("expected int but got String"));
     }
 
     @Test
