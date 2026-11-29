@@ -279,7 +279,6 @@ public final class KonfigLoader<T> {
                 : loadTemplateSchema(clazz.getClassLoader());
         BuildValues values = new BuildValues();
         for (SourceStep step : sources) {
-            values.nextSource();
             if (step.clearsEnvironment()) {
                 values.clearEnvironment();
                 continue;
@@ -749,21 +748,10 @@ public final class KonfigLoader<T> {
         private static final Validator VALIDATOR = FACTORY.getValidator();
     }
 
-    private static String pathName(List<Field> path) {
-        return String.join(".", path.stream().map(Field::getName).toList());
-    }
-
     private static final class BuildValues extends HashMap<List<Field>, Object> {
 
         private final Map<List<Field>, PriorValue> environmentValues = new HashMap<>();
-        private final Map<List<Field>, Integer> collectionSources = new HashMap<>();
         private boolean environmentSource;
-        private int source;
-        private int sourceCount;
-
-        void nextSource() {
-            source = ++sourceCount;
-        }
         void setEnvironmentSource(boolean environmentSource) {
             this.environmentSource = environmentSource;
         }
@@ -774,7 +762,6 @@ public final class KonfigLoader<T> {
                     super.put(path, priorValue.value());
                 } else {
                     super.remove(path);
-                    collectionSources.remove(path);
                 }
             });
             environmentValues.clear();
@@ -782,13 +769,6 @@ public final class KonfigLoader<T> {
 
         @Override
         public Object put(List<Field> path, Object value) {
-            if (KonfigEngine.isCollectionField(path.getLast())) {
-                Integer owner = collectionSources.put(path, source);
-                if (owner != null && owner != source) {
-                    throw new IllegalArgumentException("Collection '" + pathName(path)
-                            + "' is already provided by an earlier source; collections cannot be overridden");
-                }
-            }
             if (environmentSource) {
                 environmentValues.putIfAbsent(path, new PriorValue(containsKey(path), super.get(path)));
             } else {

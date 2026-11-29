@@ -23,6 +23,19 @@ class MapPropertyTest {
     }
 
     @Test
+    void laterSourcesReplaceWholeMaps() throws Exception {
+        KonfigLoader.Builder<PaymentConfig> builder = Konfig.builder(PaymentConfig.class);
+        builder.template("templates/map/payment.json");
+        builder.json.string("{\"payment\":{\"provider\":\"toss\",\"fees\":{\"card\":1.5,\"bank\":0.8}}}");
+        builder.json.string("{\"payment\":{\"fees\":{\"crypto\":3.5}}}");
+
+        PaymentConfig config = builder.build().build();
+
+        assertEquals("toss", config.payment().provider());
+        assertEquals(Map.of("crypto", 3.5), config.payment().fees());
+    }
+
+    @Test
     void validatesMapEntriesAgainstTheDeclaredValueType() {
         KonfigLoader.Builder<PaymentConfig> builder = Konfig.builder(PaymentConfig.class);
         builder.template("templates/map/payment.json");

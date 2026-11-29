@@ -3,26 +3,24 @@ package io.github.emuggie.konfig;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class CollectionOverrideTest {
 
     @Test
-    void rejectsCollectionsProvidedByMoreThanOneSource() {
+    void laterSourcesReplaceCollections() throws Exception {
         KonfigLoader.Builder<TagConfig> builder = Konfig.builder(TagConfig.class);
         builder.template("templates/collection/tags.yaml");
         builder.yaml.string("name: first\ntags: [a, b]\n");
         builder.yaml.string("tags: [c]\n");
 
-        IllegalArgumentException exception = assertThrows(IllegalArgumentException.class,
-                () -> builder.build().build());
+        TagConfig config = builder.build().build();
 
-        assertTrue(exception.getMessage().contains("Collection 'tags' is already provided by an earlier source"));
+        assertEquals("first", config.name());
+        assertEquals(List.of("c"), config.tags());
     }
 
     @Test
-    void allowsScalarOverridesNextToCollections() throws Exception {
+    void keepsCollectionsWhenLaterSourcesOnlyOverrideScalars() throws Exception {
         KonfigLoader.Builder<TagConfig> builder = Konfig.builder(TagConfig.class);
         builder.template("templates/collection/tags.yaml");
         builder.yaml.string("name: first\ntags: [a, b]\n");

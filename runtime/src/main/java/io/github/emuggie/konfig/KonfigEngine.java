@@ -462,14 +462,6 @@ final class KonfigEngine {
     }
 
     private void put(Map<List<Field>, Object> values, Binding binding, Object value) {
-        Object existing = values.get(binding.path());
-        if (!binding.custom() && isMapField(binding.field())
-                && existing instanceof Map<?, ?> existingEntries && value instanceof Map<?, ?> entries) {
-            Map<Object, Object> merged = new LinkedHashMap<>(existingEntries);
-            merged.putAll(entries);
-            values.put(binding.path(), merged);
-            return;
-        }
         values.put(binding.path(), value);
     }
 

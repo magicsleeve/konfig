@@ -182,7 +182,7 @@ AppConfig overridden = com.example.konfig.AppSpec.appConfig().file("config/overr
   8. 내용이 바뀐 파일만 다시 쓰고, 이번에 생성하지 않은 파일은 출력 디렉터리에서 지운다
 - Spec classloader의 부모는 생성기 자신의 classloader다. 따라서 Spec이 참조하는 Konfig API는 플러그인에 포함된 runtime 버전으로 해석된다
 - 생성기는 런타임 등록 정보(카탈로그)를 만들지 않는다. 빌드 시 Spec 탐색은 konfig 출력 디렉터리를 직접 순회한다
-- source 적용 규칙(결정): source는 추가한 순서대로 적용하고 값은 뒤 source가 덮어쓴다. 단 컬렉션(배열, `List`) 값은 하나의 source에서만 받는다. 앞 source가 채운 컬렉션을 다른 source가 다시 채우면 오류다. 컬렉션을 병합할지 교체할지 모호하기 때문에 충돌로 본다
+- source 적용 규칙(결정): source는 추가한 순서대로 적용하고 값은 뒤 source가 덮어쓴다. 컬렉션(배열, `List`)과 Map도 뒤 source가 통째로 교체한다(원소·엔트리 병합 없음). 충돌을 오류로 보는 것은 템플릿 선언뿐이고, source에서 값을 읽는 것은 항상 덮어쓰기다(4.10-4에서 이전 "컬렉션은 한 source에서만" 규칙을 폐기)
 
 ### 2.6 템플릿 파싱 및 타입 규칙
 
@@ -200,7 +200,7 @@ AppConfig overridden = com.example.konfig.AppSpec.appConfig().file("config/overr
 - **Map 속성**(결정): `Map<String, V>` 필드에 대응하는 템플릿 객체의 하위 키는 값 타입 예시로 쓴다(초기값으로도 적용된다, 1.4). source의 Map 엔트리 키는 템플릿에 없어도 되고, 값은 첫 번째 예시의 타입·포맷으로 검증한다
   - 이유: Map 키는 YAML/JSON 등에서 동적으로 늘어나는 경우가 많아, 엔트리 키까지 계약으로 묶으면 너무 빡빡하다. 1.4 원칙의 예외로 Map 필드에만 적용한다
   - Map 여부는 클래스에서 알 수 있으므로 검증은 타깃 클래스의 Map 필드 경로를 받아 수행한다. 생성 record는 Map을 만들지 않는다
-  - Map 키는 `String`, 값 타입은 구체 타입이어야 한다. 엔트리는 source 간에 병합되고 같은 키는 뒤 source가 덮어쓴다
+  - Map 키는 `String`, 값 타입은 구체 타입이어야 한다. 뒤 source가 Map 전체를 교체한다(엔트리 병합 없음, 4.10-4)
 - **생성 타입 이름 충돌**(결정): 생성 record 안의 중첩 타입 이름이 겹치면(최상위 타입 이름 포함) 번호를 붙이지 않고 빌드 오류를 낸다. 사용자가 템플릿 키나 `className`으로 해결한다
 
 ### 2.7 호환성 검사 정책
@@ -522,6 +522,6 @@ record Server(
 1. 기본형/래퍼 구분으로 필수·null 허용을 표현할지(4.8-1과 함께 결정)
 2. XML에서 객체 값 Map 표기: XML 요소 이름에는 `$`를 쓸 수 없다. 후보는 네임스페이스 요소(`<k:key xmlns:k="urn:konfig">`) 등
 3. 타입 어휘 확장 범위(`float`, `short`, `byte`, `char`, `Duration`, enum 등)
-4. 기본값 파일과 컬렉션: 기본값은 이제 일반 source라, 기본값 파일이 채운 컬렉션을 뒤 source가 다시 채우면 컬렉션 재정의 오류(2.5)가 난다. 이전에는 템플릿 초기값(owner 0)만 예외였다. 기본값 source를 표시하는 API(예: `defaults(...)`)를 둘지, 컬렉션 규칙을 바꿀지 결정 필요
+4. **기본값 파일과 컬렉션 (결정, 구현)**: 템플릿은 충돌하면 안 되지만 source 값은 항상 덮어쓸 수 있어야 한다. 그래서 "컬렉션은 한 source에서만 받는다" 규칙을 폐기하고 뒤 source가 컬렉션과 Map을 통째로 교체한다(2.5). 이전의 Map 엔트리 병합도 폐기했다
 5. Maven 샘플은 이 환경에 Maven이 없어 실행 검증을 하지 못했다. 같은 Spec 구성과 Map 반환은 Gradle 샘플과 생성기 테스트로 확인했다
 

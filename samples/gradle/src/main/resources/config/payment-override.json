@@ -1,1 +1,1 @@
-{"payment":{"fees":{"crypto":2.5}}}
+{"payment":{"fees":{"card":1.5,"bank":0.8,"crypto":2.5}}}
