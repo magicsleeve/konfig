@@ -11,9 +11,8 @@ class YamlSourcesTest {
     @Test
     void loadsYamlFromString() throws Exception {
         KonfigLoader.Builder<StringConfig> builder = Konfig.builder(StringConfig.class);
-        builder.yaml.string("name: from-string");
 
-        StringConfig config = builder.build().load();
+        StringConfig config = builder.build().yaml("name: from-string").load();
 
         assertEquals("from-string", config.name());
     }
@@ -21,9 +20,8 @@ class YamlSourcesTest {
     @Test
     void loadsNestedValues() throws Exception {
         KonfigLoader.Builder<ServerConfig> builder = Konfig.builder(ServerConfig.class);
-        builder.yaml.file(TestResources.path("/config/yaml/nested.yaml"));
 
-        ServerConfig config = builder.build().load();
+        ServerConfig config = builder.build().file(TestResources.path("/config/yaml/nested.yaml")).load();
 
         assertEquals("gateway", config.serviceName());
         assertEquals("exact", config.server_name());
@@ -35,11 +33,11 @@ class YamlSourcesTest {
     void allowsExplicitCamelCaseConversion() throws Exception {
         KonfigLoader.Builder<CamelCaseConfig> builder =
                 Konfig.builder(CamelCaseConfig.class);
-        builder.yaml
-                .setLocator(KebabCaseLocator.INSTANCE)
-                .file(TestResources.path("/config/yaml/camel-case.yaml"));
+        builder.yaml.setLocator(KebabCaseLocator.INSTANCE);
 
-        CamelCaseConfig config = builder.build().load();
+        CamelCaseConfig config = builder.build()
+                .file(TestResources.path("/config/yaml/camel-case.yaml"))
+                .load();
 
         assertEquals("from-camel-case", config.serviceName());
     }
@@ -48,13 +46,15 @@ class YamlSourcesTest {
     void loadsRecordCollectionsAndListOfPojo() throws Exception {
         KonfigLoader.Builder<CollectionConfig> collectionsBuilder =
                 Konfig.builder(CollectionConfig.class);
-        collectionsBuilder.yaml.file(TestResources.path("/config/yaml/collections.yaml"));
-        CollectionConfig collections = collectionsBuilder.build().load();
+        CollectionConfig collections = collectionsBuilder.build()
+                .file(TestResources.path("/config/yaml/collections.yaml"))
+                .load();
 
         KonfigLoader.Builder<ServerListConfig> serversBuilder =
                 Konfig.builder(ServerListConfig.class);
-        serversBuilder.yaml.file(TestResources.path("/config/yaml/server-list.yaml"));
-        ServerListConfig servers = serversBuilder.build().load();
+        ServerListConfig servers = serversBuilder.build()
+                .file(TestResources.path("/config/yaml/server-list.yaml"))
+                .load();
 
         assertArrayEquals(new int[] {80, 443}, collections.server().ports());
         assertEquals(List.of(200, 404), collections.server().codes());

@@ -22,17 +22,16 @@ java {
 }
 
 application {
-    mainClass.set("org.example.Main")
-}
-
-tasks.register<JavaExec>("runShop") {
-    group = "application"
-    classpath = sourceSets["main"].runtimeClasspath
-    mainClass.set("org.example.shop.ShopMain")
-    environment("DB_PASSWORD", "from-environment")
-    environment("API_KEY", "prod-key")
+    mainClass.set("org.example.declared.DeclaredMain")
 }
 
 tasks.named<JavaExec>("run") {
-    environment("SERVER_PORT", "9090")
+    environment("DB_PASSWORD", "from-environment")
+}
+
+tasks.register<JavaExec>("runGenerated") {
+    group = "application"
+    classpath = sourceSets["main"].runtimeClasspath
+    mainClass.set("org.example.generated.GeneratedMain")
+    environment("BATCH_API_TOKEN", "token-from-environment")
 }

@@ -19,14 +19,13 @@ class TomlSourcesTest {
     void loadsNestedTomlTablesAndArrays() throws Exception {
         KonfigLoader.Builder<ServerConfig> builder = Konfig.builder(ServerConfig.class);
         builder.template("templates/toml/server.toml");
-        builder.toml.string("""
+
+        ServerConfig config = builder.build().toml("""
                 [server]
                 host = "example.com"
                 port = 9090
                 tags = ["x", "y"]
-                """);
-
-        ServerConfig config = builder.build().build();
+                """).build();
 
         assertEquals("example.com", config.server().host());
         assertEquals(9090, config.server().port());

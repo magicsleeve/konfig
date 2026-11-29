@@ -10,8 +10,7 @@ public class FixtureSpec {
     public KonfigLoader<FixtureConfig> fixtureConfig() {
         KonfigLoader.Builder<FixtureConfig> builder = Konfig.builder(FixtureConfig.class)
                 .template("fixture.yaml");
-        builder.yaml.string("value: fixture");
-        return builder.build();
+        return builder.build().yaml("value: fixture");
     }
 
     public record FixtureConfig(String value) {

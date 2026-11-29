@@ -1,6 +1,0 @@
-{
-  "catalog": {
-    "pricing": { "currency": "KRW", "discount-rate": 0.1, "maxPrice": 10000000000 },
-    "badges": ["hot", "sale"]
-  }
-}

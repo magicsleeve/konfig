@@ -20,18 +20,14 @@ class FieldKeyAnnotationTest {
         KonfigLoader.Builder<AppConfig> builder = Konfig.builder(AppConfig.class);
         builder.templates("templates/annotation/app.json", "templates/annotation/app.yaml",
                 "templates/annotation/app.env", "templates/annotation/app.properties");
-        builder.json.string("""
+
+        AppConfig config = builder.build().json("""
                 {
                   "server": { "host": "example.com", "listen": { "port": 8443 } },
                   "admin": { "port": 9443 },
                   "literal": { "a.b": "from-literal", "a": { "c": 7 } }
                 }
-                """);
-        builder.yaml.string("legacy:\n  port: 8001\n");
-        builder.property.property(properties);
-        builder.env.prefix("KONFIG_UNUSED_PREFIX");
-
-        AppConfig config = builder.build().build();
+                """).yaml("legacy:\n  port: 8001\n").properties(properties).env("KONFIG_UNUSED_PREFIX").build();
 
         assertEquals("example.com", config.server().host());
         assertEquals(8443, config.server().port());
@@ -84,10 +80,9 @@ class FieldKeyAnnotationTest {
     void rejectsValuesFromAnotherFormatForAnnotatedKeys() {
         KonfigLoader.Builder<JsonServerConfig> builder = Konfig.builder(JsonServerConfig.class);
         builder.template("templates/format/server.json");
-        builder.yaml.string("server:\n  host: localhost\n  port: 8080\n");
 
         IllegalArgumentException exception = assertThrows(IllegalArgumentException.class,
-                () -> builder.build().build());
+                () -> builder.build().yaml("server:\n  host: localhost\n  port: 8080\n").build());
 
         assertTrue(exception.getMessage().contains("template format for this key is [JSON]"));
     }
@@ -120,9 +115,10 @@ class FieldKeyAnnotationTest {
     void doesNotRequireParentKeysOfAbsoluteAnnotatedFields() throws Exception {
         KonfigLoader.Builder<RelocatedConfig> builder = Konfig.builder(RelocatedConfig.class);
         builder.template("templates/format/server.json");
-        builder.json.string("{\"server\":{\"host\":\"relocated\",\"port\":7000}}");
 
-        RelocatedConfig config = builder.build().build();
+        RelocatedConfig config = builder.build()
+                .json("{\"server\":{\"host\":\"relocated\",\"port\":7000}}")
+                .build();
 
         assertEquals("relocated", config.nested().host());
         assertEquals(7000, config.nested().port());
@@ -156,10 +152,9 @@ class FieldKeyAnnotationTest {
     @Test
     void rejectsAnnotatedObjectFieldsWithoutDeserializerEvenWithoutTemplates() {
         KonfigLoader.Builder<AnnotatedObjectConfig> builder = Konfig.builder(AnnotatedObjectConfig.class);
-        builder.json.string("{\"server\":{\"host\":\"example.com\",\"port\":80}}");
 
         IllegalArgumentException exception = assertThrows(IllegalArgumentException.class,
-                () -> builder.build().load());
+                () -> builder.build().json("{\"server\":{\"host\":\"example.com\",\"port\":80}}").load());
 
         assertTrue(exception.getMessage().contains("must be placed on a value field"));
     }

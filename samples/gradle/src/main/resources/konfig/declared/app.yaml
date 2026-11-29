@@ -1,0 +1,6 @@
+server:
+  host: String
+  port: int
+  max-connections: int
+maintenance:
+  date: String

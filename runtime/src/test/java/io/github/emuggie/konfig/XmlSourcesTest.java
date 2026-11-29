@@ -10,9 +10,8 @@ class XmlSourcesTest {
     @Test
     void loadsXmlFromString() throws Exception {
         KonfigLoader.Builder<StringConfig> builder = Konfig.builder(StringConfig.class);
-        builder.xml.string("<config><name>from-string</name></config>");
 
-        StringConfig config = builder.build().load();
+        StringConfig config = builder.build().xml("<config><name>from-string</name></config>").load();
 
         assertEquals("from-string", config.name());
     }
@@ -20,9 +19,8 @@ class XmlSourcesTest {
     @Test
     void loadsNestedValues() throws Exception {
         KonfigLoader.Builder<ServerConfig> builder = Konfig.builder(ServerConfig.class);
-        builder.xml.file(TestResources.path("/config/xml/nested.xml"));
 
-        ServerConfig config = builder.build().load();
+        ServerConfig config = builder.build().file(TestResources.path("/config/xml/nested.xml")).load();
 
         assertEquals("from-xml", config.server().host());
     }
@@ -31,13 +29,15 @@ class XmlSourcesTest {
     void loadsRecordCollectionsAndListOfPojo() throws Exception {
         KonfigLoader.Builder<CollectionConfig> collectionsBuilder =
                 Konfig.builder(CollectionConfig.class);
-        collectionsBuilder.xml.file(TestResources.path("/config/xml/collections.xml"));
-        CollectionConfig collections = collectionsBuilder.build().load();
+        CollectionConfig collections = collectionsBuilder.build()
+                .file(TestResources.path("/config/xml/collections.xml"))
+                .load();
 
         KonfigLoader.Builder<ServerListConfig> serversBuilder =
                 Konfig.builder(ServerListConfig.class);
-        serversBuilder.xml.file(TestResources.path("/config/xml/server-list.xml"));
-        ServerListConfig servers = serversBuilder.build().load();
+        ServerListConfig servers = serversBuilder.build()
+                .file(TestResources.path("/config/xml/server-list.xml"))
+                .load();
 
         assertArrayEquals(new int[] {80, 443}, collections.server().ports());
         assertEquals(List.of(200, 404), collections.server().codes());

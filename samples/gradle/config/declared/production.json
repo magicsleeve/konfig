@@ -1,0 +1,3 @@
+{
+  "database": "postgres://db.internal:5432/orders"
+}

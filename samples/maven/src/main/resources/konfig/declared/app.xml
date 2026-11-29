@@ -1,0 +1,8 @@
+<config>
+    <features>
+        <feature>
+            <name>String</name>
+            <enabled>boolean</enabled>
+        </feature>
+    </features>
+</config>

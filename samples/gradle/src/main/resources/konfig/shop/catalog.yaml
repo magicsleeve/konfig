@@ -1,7 +1,0 @@
-catalog:
-  version: int
-  published: boolean
-  description: String
-  sections:
-    - title: String
-      size: int

@@ -15,9 +15,10 @@ class MapPropertyTest {
     void acceptsAnyEntryKeyOfADeclaredMap() throws Exception {
         KonfigLoader.Builder<PaymentConfig> builder = Konfig.builder(PaymentConfig.class);
         builder.template("templates/map/payment.json");
-        builder.json.string("{\"payment\":{\"provider\":\"toss\",\"fees\":{\"card\":2.0,\"crypto\":3.5}}}");
 
-        PaymentConfig config = builder.build().build();
+        PaymentConfig config = builder.build()
+                .json("{\"payment\":{\"provider\":\"toss\",\"fees\":{\"card\":2.0,\"crypto\":3.5}}}")
+                .build();
 
         assertEquals(Map.of("card", 2.0, "crypto", 3.5), config.payment().fees());
     }
@@ -26,10 +27,11 @@ class MapPropertyTest {
     void laterSourcesReplaceWholeMaps() throws Exception {
         KonfigLoader.Builder<PaymentConfig> builder = Konfig.builder(PaymentConfig.class);
         builder.template("templates/map/payment.json");
-        builder.json.string("{\"payment\":{\"provider\":\"toss\",\"fees\":{\"card\":1.5,\"bank\":0.8}}}");
-        builder.json.string("{\"payment\":{\"fees\":{\"crypto\":3.5}}}");
 
-        PaymentConfig config = builder.build().build();
+        PaymentConfig config = builder.build()
+                .json("{\"payment\":{\"provider\":\"toss\",\"fees\":{\"card\":1.5,\"bank\":0.8}}}")
+                .json("{\"payment\":{\"fees\":{\"crypto\":3.5}}}")
+                .build();
 
         assertEquals("toss", config.payment().provider());
         assertEquals(Map.of("crypto", 3.5), config.payment().fees());
@@ -39,10 +41,9 @@ class MapPropertyTest {
     void validatesMapEntriesAgainstTheDeclaredValueType() {
         KonfigLoader.Builder<PaymentConfig> builder = Konfig.builder(PaymentConfig.class);
         builder.template("templates/map/payment.json");
-        builder.json.string("{\"payment\":{\"fees\":{\"crypto\":\"free\"}}}");
 
         IllegalArgumentException exception = assertThrows(IllegalArgumentException.class,
-                () -> builder.build().build());
+                () -> builder.build().json("{\"payment\":{\"fees\":{\"crypto\":\"free\"}}}").build());
 
         assertTrue(exception.getMessage().contains("payment.fees.crypto"));
     }
@@ -51,7 +52,8 @@ class MapPropertyTest {
     void bindsMapsOfObjects() throws Exception {
         KonfigLoader.Builder<RegionConfig> builder = Konfig.builder(RegionConfig.class);
         builder.template("templates/map/regions.yaml");
-        builder.yaml.string("""
+
+        RegionConfig config = builder.build().yaml("""
                 regions:
                   us:
                     endpoint: https://us.example.com
@@ -59,9 +61,7 @@ class MapPropertyTest {
                   eu:
                     endpoint: https://eu.example.com
                     weight: 3
-                """);
-
-        RegionConfig config = builder.build().build();
+                """).build();
 
         assertEquals(List.of("us", "eu"), List.copyOf(config.regions().keySet()));
         assertEquals(new Region("https://eu.example.com", 3), config.regions().get("eu"));
@@ -74,10 +74,11 @@ class MapPropertyTest {
         properties.setProperty("limits.monthly", "300");
         KonfigLoader.Builder<AnnotatedMapConfig> builder = Konfig.builder(AnnotatedMapConfig.class);
         builder.templates("templates/map/payment.json", "templates/map/limits.properties");
-        builder.json.string("{\"payment\":{\"fees\":{\"bank\":0.5}}}");
-        builder.property.property(properties);
 
-        AnnotatedMapConfig config = builder.build().build();
+        AnnotatedMapConfig config = builder.build()
+                .json("{\"payment\":{\"fees\":{\"bank\":0.5}}}")
+                .properties(properties)
+                .build();
 
         assertEquals(Map.of("bank", 0.5), config.fees());
         assertEquals(Map.of("daily", 10, "monthly", 300), config.limits());

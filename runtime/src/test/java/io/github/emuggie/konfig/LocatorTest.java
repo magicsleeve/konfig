@@ -19,13 +19,14 @@ class LocatorTest {
     void locatesFieldsWithAnnotationLocators() throws Exception {
         KonfigLoader.Builder<LocatedConfig> builder = Konfig.builder(LocatedConfig.class);
         builder.templates("templates/locator/app.json", "templates/locator/app.xml", "templates/locator/app.properties");
-        builder.json.string("{\"legacy\":{\"server\":{\"port\":9090}},\"name\":\"orders\"}");
-        builder.xml.string("<config><meta><owner>alice</owner></meta></config>");
         java.util.Properties properties = new java.util.Properties();
         properties.setProperty("db.url", "jdbc:h2:mem:app");
-        builder.property.property(properties);
 
-        LocatedConfig config = builder.build().load();
+        LocatedConfig config = builder.build()
+                .json("{\"legacy\":{\"server\":{\"port\":9090}},\"name\":\"orders\"}")
+                .xml("<config><meta><owner>alice</owner></meta></config>")
+                .properties(properties)
+                .load();
 
         assertEquals(9090, config.port());
         assertEquals("orders", config.name());
@@ -49,10 +50,9 @@ class LocatorTest {
         KonfigLoader.Builder<GlobalConfig> builder = Konfig.builder(GlobalConfig.class);
         builder.template("templates/locator/global.json");
         builder.json.setLocator(new UnderApp());
-        builder.json.string("{\"app\":{\"name\":\"real\",\"port\":2,\"retries\":3,"
-                + "\"enabled\":false,\"debug\":true}}");
 
-        GlobalConfig config = builder.build().load();
+        GlobalConfig config = builder.build().json("{\"app\":{\"name\":\"real\",\"port\":2,\"retries\":3,"
+                + "\"enabled\":false,\"debug\":true}}").load();
 
         assertEquals(new GlobalConfig("real", 2, 3, false, true), config);
     }

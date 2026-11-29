@@ -1,0 +1,4 @@
+job:
+  parallelism: 8
+  retry:
+    max-attempts: 5

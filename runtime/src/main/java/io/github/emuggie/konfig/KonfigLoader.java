@@ -136,20 +136,62 @@ public final class KonfigLoader<T> {
     }
 
     public KonfigLoader<T> file(Path filePath) {
-        Builder<T> copy = new Builder<>(this);
-        copy.file(filePath);
-        return copyWithSources(copy.sources);
+        Path path = Objects.requireNonNull(filePath, "filePath");
+        return withSource(copy -> copy.addFile(path));
     }
 
     public KonfigLoader<T> resource(String resourcePath) {
-        Builder<T> copy = new Builder<>(this);
-        copy.resource(resourcePath);
-        return copyWithSources(copy.sources);
+        String path = normalizeResourcePath(resourcePath);
+        return withSource(copy -> copy.addResource(path));
+    }
+
+    public KonfigLoader<T> json(String content) {
+        String source = Objects.requireNonNull(content, "content");
+        return withSource(copy -> copy.addStructuredSource(
+                clazz -> StructuredConfigurationLoader.json(source), ConfigurationFormat.JSON));
+    }
+
+    public KonfigLoader<T> yaml(String content) {
+        String source = Objects.requireNonNull(content, "content");
+        return withSource(copy -> copy.addStructuredSource(
+                clazz -> StructuredConfigurationLoader.yaml(source), ConfigurationFormat.YAML));
+    }
+
+    public KonfigLoader<T> toml(String content) {
+        String source = Objects.requireNonNull(content, "content");
+        return withSource(copy -> copy.addStructuredSource(
+                clazz -> StructuredConfigurationLoader.toml(source), ConfigurationFormat.TOML));
+    }
+
+    public KonfigLoader<T> xml(String content) {
+        String source = Objects.requireNonNull(content, "content");
+        return withSource(copy -> copy.addStructuredSource(
+                clazz -> StructuredConfigurationLoader.xml(source), ConfigurationFormat.XML));
+    }
+
+    public KonfigLoader<T> properties(java.util.Properties properties) {
+        java.util.Properties copy = new java.util.Properties();
+        Objects.requireNonNull(properties, "properties").stringPropertyNames().forEach(name ->
+                copy.setProperty(name, properties.getProperty(name)));
+        return withSource(builder -> builder.addPropertiesSource(clazz -> copy));
     }
 
     public KonfigLoader<T> env() {
+        return env("");
+    }
+
+    public KonfigLoader<T> env(String prefix) {
+        String environmentPrefix = Objects.requireNonNull(prefix, "prefix");
+        return withSource(copy -> copy.addEnvironmentSource(environmentPrefix));
+    }
+
+    public KonfigLoader<T> clearEnv() {
+        return withSource(copy -> copy.sources.add(new SourceStep(null, false, true, null)));
+    }
+
+    private KonfigLoader<T> withSource(java.util.function.Consumer<Builder<T>> action) {
         Builder<T> copy = new Builder<>(this);
-        copy.env.all();
+        action.accept(copy);
         return copyWithSources(copy.sources);
     }
 
@@ -307,12 +349,12 @@ public final class KonfigLoader<T> {
         private final KonfigSettings settings;
         private Validator validator;
 
-        public final PropertySources property = new PropertySources();
-        public final EnvironmentSources env = new EnvironmentSources();
-        public final XmlSources xml = new XmlSources();
-        public final YamlSources yaml = new YamlSources();
-        public final JsonSources json = new JsonSources();
-        public final TomlSources toml = new TomlSources();
+        public final PropertySettings property = new PropertySettings();
+        public final EnvironmentSettings env = new EnvironmentSettings();
+        public final XmlSettings xml = new XmlSettings();
+        public final YamlSettings yaml = new YamlSettings();
+        public final JsonSettings json = new JsonSettings();
+        public final TomlSettings toml = new TomlSettings();
 
         private Builder(Class<T> targetType) {
             this.targetType = targetType;
@@ -366,58 +408,62 @@ public final class KonfigLoader<T> {
             return this;
         }
 
-        public Builder<T> file(String filePath) {
-            return file(Path.of(Objects.requireNonNull(filePath, "filePath")));
-        }
-
-        public Builder<T> file(Path filePath) {
-            Path path = Objects.requireNonNull(filePath, "filePath");
+        private void addFile(Path path) {
             Path fileNamePath = path.getFileName();
             if (fileNamePath == null) {
                 throw new IllegalArgumentException("filePath must identify a file");
             }
             String fileName = fileNamePath.toString().toLowerCase(Locale.ROOT);
             if (fileName.endsWith(".yaml") || fileName.endsWith(".yml")) {
-                yaml.file(path);
-                return this;
+                addStructuredSource(clazz -> StructuredConfigurationLoader.read(path, StructuredConfigurationLoader::yaml),
+                        ConfigurationFormat.YAML);
+                return;
             }
             if (fileName.endsWith(".json")) {
-                json.file(path);
-                return this;
+                addStructuredSource(clazz -> StructuredConfigurationLoader.read(path, StructuredConfigurationLoader::json),
+                        ConfigurationFormat.JSON);
+                return;
             }
             if (fileName.endsWith(".toml")) {
-                toml.file(path);
-                return this;
+                addStructuredSource(clazz -> StructuredConfigurationLoader.read(path, StructuredConfigurationLoader::toml),
+                        ConfigurationFormat.TOML);
+                return;
             }
             if (fileName.endsWith(".xml")) {
-                xml.file(path);
-                return this;
+                addStructuredSource(clazz -> StructuredConfigurationLoader.read(path, StructuredConfigurationLoader::xml),
+                        ConfigurationFormat.XML);
+                return;
             }
             if (fileName.endsWith(".properties")) {
-                property.file(path);
-                return this;
+                addPropertiesSource(clazz -> {
+                    java.util.Properties loaded = new java.util.Properties();
+                    try (InputStream input = Files.newInputStream(path)) {
+                        loaded.load(input);
+                    }
+                    return loaded;
+                });
+                return;
             }
             throw new IllegalArgumentException("Unsupported configuration file format: " + path);
         }
 
-        public Builder<T> resource(String resourcePath) {
-            String normalizedPath = normalizeResourcePath(resourcePath);
+        private void addResource(String normalizedPath) {
             String fileName = normalizedPath.substring(normalizedPath.lastIndexOf('/') + 1).toLowerCase(Locale.ROOT);
             if (fileName.endsWith(".yaml") || fileName.endsWith(".yml")) {
                 addStructuredSource(resourceLoader(normalizedPath, StructuredConfigurationLoader::yaml), ConfigurationFormat.YAML);
-                return this;
+                return;
             }
             if (fileName.endsWith(".json")) {
                 addStructuredSource(resourceLoader(normalizedPath, StructuredConfigurationLoader::json), ConfigurationFormat.JSON);
-                return this;
+                return;
             }
             if (fileName.endsWith(".toml")) {
                 addStructuredSource(resourceLoader(normalizedPath, StructuredConfigurationLoader::toml), ConfigurationFormat.TOML);
-                return this;
+                return;
             }
             if (fileName.endsWith(".xml")) {
                 addStructuredSource(resourceLoader(normalizedPath, StructuredConfigurationLoader::xml), ConfigurationFormat.XML);
-                return this;
+                return;
             }
             if (fileName.endsWith(".properties")) {
                 addPropertiesSource(clazz -> {
@@ -427,14 +473,9 @@ public final class KonfigLoader<T> {
                     }
                     return loaded;
                 });
-                return this;
+                return;
             }
-            throw new IllegalArgumentException("Unsupported configuration resource format: " + resourcePath);
-        }
-
-        public Builder<T> env() {
-            env.all();
-            return this;
+            throw new IllegalArgumentException("Unsupported configuration resource format: " + normalizedPath);
         }
 
         public Builder<T> setValidator(Validator validator) {
@@ -490,218 +531,107 @@ public final class KonfigLoader<T> {
             konfig.applyEnvironment(clazz, System.getenv(), prefix, schema, values);
         }
 
-        public final class PropertySources {
+        public final class PropertySettings {
 
-            private PropertySources() {
+            private PropertySettings() {
             }
 
-            public PropertySources file(String filePath) {
-                return file(Path.of(Objects.requireNonNull(filePath, "filePath")));
-            }
-
-            public PropertySources file(Path filePath) {
-                Path path = Objects.requireNonNull(filePath, "filePath");
-                addPropertiesSource(clazz -> {
-                    java.util.Properties loaded = new java.util.Properties();
-                    try (InputStream input = Files.newInputStream(path)) {
-                        loaded.load(input);
-                    }
-                    return loaded;
-                });
-                return this;
-            }
-
-            public PropertySources property(java.util.Properties sourceProperties) {
-                java.util.Properties copy = new java.util.Properties();
-                Objects.requireNonNull(sourceProperties, "properties").stringPropertyNames().forEach(name ->
-                        copy.setProperty(name, sourceProperties.getProperty(name)));
-                addPropertiesSource(clazz -> copy);
-                return this;
-            }
-
-            public PropertySources setDelimiter(String delimiter) {
+            public PropertySettings setDelimiter(String delimiter) {
                 settings.properties.setDelimiter(delimiter);
                 return this;
             }
 
-            public PropertySources setLocator(PropertiesLocator locator) {
+            public PropertySettings setLocator(PropertiesLocator locator) {
                 settings.properties.setLocator(locator);
                 return this;
             }
 
-            public PropertySources setDeserializer(PropertiesDeserializer<?> deserializer) {
+            public PropertySettings setDeserializer(PropertiesDeserializer<?> deserializer) {
                 settings.properties.setDeserializer(deserializer);
                 return this;
             }
         }
 
-        public final class EnvironmentSources {
+        public final class EnvironmentSettings {
 
-            private EnvironmentSources() {
+            private EnvironmentSettings() {
             }
 
-            public EnvironmentSources all() {
-                addEnvironmentSource("");
-                return this;
-            }
-
-            public EnvironmentSources prefix(String prefix) {
-                addEnvironmentSource(Objects.requireNonNull(prefix, "prefix"));
-                return this;
-            }
-
-            public EnvironmentSources none() {
-                sources.add(new SourceStep(null, false, true, null));
-                return this;
-            }
-
-            public EnvironmentSources setDelimiter(String delimiter) {
+            public EnvironmentSettings setDelimiter(String delimiter) {
                 settings.systemEnv.setDelimiter(delimiter);
                 return this;
             }
 
-            public EnvironmentSources setLocator(NamingLocator locator) {
+            public EnvironmentSettings setLocator(NamingLocator locator) {
                 settings.systemEnv.setLocator(locator);
                 return this;
             }
 
-            public EnvironmentSources setDeserializer(SystemEnvDeserializer<?> deserializer) {
+            public EnvironmentSettings setDeserializer(SystemEnvDeserializer<?> deserializer) {
                 settings.systemEnv.setDeserializer(deserializer);
                 return this;
             }
         }
 
-        public final class XmlSources {
+        public final class XmlSettings {
 
-            private XmlSources() {
+            private XmlSettings() {
             }
 
-            public XmlSources file(String filePath) {
-                return file(Path.of(Objects.requireNonNull(filePath, "filePath")));
-            }
-
-            public XmlSources file(Path filePath) {
-                Path path = Objects.requireNonNull(filePath, "filePath");
-                addStructuredSource(
-                        clazz -> StructuredConfigurationLoader.read(path, StructuredConfigurationLoader::xml),
-                        ConfigurationFormat.XML);
-                return this;
-            }
-
-            public XmlSources string(String source) {
-                String content = Objects.requireNonNull(source, "source");
-                addStructuredSource(clazz -> StructuredConfigurationLoader.xml(content), ConfigurationFormat.XML);
-                return this;
-            }
-
-            public XmlSources setLocator(XmlLocator locator) {
+            public XmlSettings setLocator(XmlLocator locator) {
                 settings.xml.setLocator(locator);
                 return this;
             }
 
-            public XmlSources setDeserializer(XmlDeserializer<?> deserializer) {
+            public XmlSettings setDeserializer(XmlDeserializer<?> deserializer) {
                 settings.xml.setDeserializer(deserializer);
                 return this;
             }
         }
 
-        public final class YamlSources {
+        public final class YamlSettings {
 
-            private YamlSources() {
+            private YamlSettings() {
             }
 
-            public YamlSources file(String filePath) {
-                return file(Path.of(Objects.requireNonNull(filePath, "filePath")));
-            }
-
-            public YamlSources file(Path filePath) {
-                Path path = Objects.requireNonNull(filePath, "filePath");
-                addStructuredSource(
-                        clazz -> StructuredConfigurationLoader.read(path, StructuredConfigurationLoader::yaml),
-                        ConfigurationFormat.YAML);
-                return this;
-            }
-
-            public YamlSources string(String source) {
-                String content = Objects.requireNonNull(source, "source");
-                addStructuredSource(clazz -> StructuredConfigurationLoader.yaml(content), ConfigurationFormat.YAML);
-                return this;
-            }
-
-            public YamlSources setLocator(YamlLocator locator) {
+            public YamlSettings setLocator(YamlLocator locator) {
                 settings.yaml.setLocator(locator);
                 return this;
             }
 
-            public YamlSources setDeserializer(YamlDeserializer<?> deserializer) {
+            public YamlSettings setDeserializer(YamlDeserializer<?> deserializer) {
                 settings.yaml.setDeserializer(deserializer);
                 return this;
             }
         }
 
-        public final class JsonSources {
+        public final class JsonSettings {
 
-            private JsonSources() {
+            private JsonSettings() {
             }
 
-            public JsonSources file(String filePath) {
-                return file(Path.of(Objects.requireNonNull(filePath, "filePath")));
-            }
-
-            public JsonSources file(Path filePath) {
-                Path path = Objects.requireNonNull(filePath, "filePath");
-                addStructuredSource(
-                        clazz -> StructuredConfigurationLoader.read(path, StructuredConfigurationLoader::json),
-                        ConfigurationFormat.JSON);
-                return this;
-            }
-
-            public JsonSources string(String source) {
-                String content = Objects.requireNonNull(source, "source");
-                addStructuredSource(clazz -> StructuredConfigurationLoader.json(content), ConfigurationFormat.JSON);
-                return this;
-            }
-
-            public JsonSources setLocator(JsonLocator locator) {
+            public JsonSettings setLocator(JsonLocator locator) {
                 settings.json.setLocator(locator);
                 return this;
             }
 
-            public JsonSources setDeserializer(JsonDeserializer<?> deserializer) {
+            public JsonSettings setDeserializer(JsonDeserializer<?> deserializer) {
                 settings.json.setDeserializer(deserializer);
                 return this;
             }
         }
 
-        public final class TomlSources {
+        public final class TomlSettings {
 
-            private TomlSources() {
+            private TomlSettings() {
             }
 
-            public TomlSources file(String filePath) {
-                return file(Path.of(Objects.requireNonNull(filePath, "filePath")));
-            }
-
-            public TomlSources file(Path filePath) {
-                Path path = Objects.requireNonNull(filePath, "filePath");
-                addStructuredSource(
-                        clazz -> StructuredConfigurationLoader.read(path, StructuredConfigurationLoader::toml),
-                        ConfigurationFormat.TOML);
-                return this;
-            }
-
-            public TomlSources string(String source) {
-                String content = Objects.requireNonNull(source, "source");
-                addStructuredSource(clazz -> StructuredConfigurationLoader.toml(content), ConfigurationFormat.TOML);
-                return this;
-            }
-
-            public TomlSources setLocator(TomlLocator locator) {
+            public TomlSettings setLocator(TomlLocator locator) {
                 settings.toml.setLocator(locator);
                 return this;
             }
 
-            public TomlSources setDeserializer(TomlDeserializer<?> deserializer) {
+            public TomlSettings setDeserializer(TomlDeserializer<?> deserializer) {
                 settings.toml.setDeserializer(deserializer);
                 return this;
             }

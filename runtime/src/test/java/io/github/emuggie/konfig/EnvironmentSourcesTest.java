@@ -21,8 +21,7 @@ class EnvironmentSourcesTest {
 
         KonfigLoader.Builder<EnvironmentPathConfig> builder =
                 Konfig.builder(EnvironmentPathConfig.class);
-        builder.env.all();
-        EnvironmentPathConfig config = builder.build().load();
+        EnvironmentPathConfig config = builder.build().env().load();
 
         assertEquals(path, config.path());
     }
@@ -33,8 +32,8 @@ class EnvironmentSourcesTest {
 
         KonfigLoader.Builder<EnvironmentPathConfig> builder =
                 Konfig.builder(EnvironmentPathConfig.class);
-        builder.env.setDelimiter("::").prefix("APP");
-        EnvironmentPathConfig config = builder.build().load();
+        builder.env.setDelimiter("::");
+        EnvironmentPathConfig config = builder.build().env("APP").load();
 
         assertNull(config.path());
     }
@@ -48,9 +47,7 @@ class EnvironmentSourcesTest {
 
         KonfigLoader.Builder<EnvironmentPathConfig> builder =
                 Konfig.builder(EnvironmentPathConfig.class);
-        builder.property.property(properties);
-        builder.env.all().none();
-        EnvironmentPathConfig config = builder.build().load();
+        EnvironmentPathConfig config = builder.build().properties(properties).env().clearEnv().load();
 
         assertEquals("from-properties", config.path());
     }
@@ -61,8 +58,7 @@ class EnvironmentSourcesTest {
 
         KonfigLoader.Builder<EnvironmentPathConfig> builder =
                 Konfig.builder(EnvironmentPathConfig.class);
-        builder.env.none();
-        EnvironmentPathConfig config = builder.build().load();
+        EnvironmentPathConfig config = builder.build().clearEnv().load();
 
         assertNull(config.path());
     }

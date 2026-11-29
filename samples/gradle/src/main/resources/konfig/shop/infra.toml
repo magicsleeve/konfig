@@ -1,8 +1,0 @@
-[database]
-url = "String"
-poolSize = "int"
-maxLifetimeMillis = "long"
-
-[cache]
-ttlSeconds = "int"
-nodes = ["String"]

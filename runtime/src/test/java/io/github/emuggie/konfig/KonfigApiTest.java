@@ -76,14 +76,12 @@ class KonfigApiTest {
 
         KonfigLoader<SharedConfig> first() {
             KonfigLoader.Builder<SharedConfig> builder = Konfig.builder(SharedConfig.class);
-            builder.yaml.string("value: first");
-            return builder.build();
+            return builder.build().yaml("value: first");
         }
 
         KonfigLoader<SharedConfig> second() {
             KonfigLoader.Builder<SharedConfig> builder = Konfig.builder(SharedConfig.class);
-            builder.yaml.string("value: second");
-            return builder.build();
+            return builder.build().yaml("value: second");
         }
     }
 

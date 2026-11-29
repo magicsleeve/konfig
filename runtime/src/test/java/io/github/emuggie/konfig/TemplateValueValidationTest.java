@@ -11,10 +11,9 @@ class TemplateValueValidationTest {
     void rejectsYamlValueForKeyDeclaredOnlyByJsonTemplate() {
         KonfigLoader.Builder<ServerConfig> builder = Konfig.builder(ServerConfig.class);
         builder.template("templates/format/server.json");
-        builder.yaml.string("server:\n  host: localhost\n  port: 8080\n");
 
         IllegalArgumentException exception = assertThrows(IllegalArgumentException.class,
-                () -> builder.build().build());
+                () -> builder.build().yaml("server:\n  host: localhost\n  port: 8080\n").build());
 
         assertTrue(exception.getMessage().contains("template format for this key is [JSON]"));
     }
@@ -23,9 +22,8 @@ class TemplateValueValidationTest {
     void allowsYamlWhenTheKeyIsDeclaredByYamlTemplate() throws Exception {
         KonfigLoader.Builder<ServerConfig> builder = Konfig.builder(ServerConfig.class);
         builder.template("templates/format/server.yaml");
-        builder.yaml.string("server:\n  host: from-yaml\n  port: 8080\n");
 
-        ServerConfig config = builder.build().build();
+        ServerConfig config = builder.build().yaml("server:\n  host: from-yaml\n  port: 8080\n").build();
 
         assertEquals("from-yaml", config.server().host());
         assertEquals(8080, config.server().port());
@@ -35,10 +33,9 @@ class TemplateValueValidationTest {
     void rejectsValuesThatDoNotMatchTheDeclaredKeyType() {
         KonfigLoader.Builder<ServerConfig> builder = Konfig.builder(ServerConfig.class);
         builder.template("templates/format/server.yaml");
-        builder.yaml.string("server:\n  host: localhost\n  port: not-an-integer\n");
 
         IllegalArgumentException exception = assertThrows(IllegalArgumentException.class,
-                () -> builder.build().build());
+                () -> builder.build().yaml("server:\n  host: localhost\n  port: not-an-integer\n").build());
 
         assertTrue(exception.getMessage().contains("expected int but got String"));
     }
@@ -47,10 +44,9 @@ class TemplateValueValidationTest {
     void rejectsKeysThatAreNotDeclaredByTheTemplate() {
         KonfigLoader.Builder<ServerConfig> builder = Konfig.builder(ServerConfig.class);
         builder.template("templates/format/server.yaml");
-        builder.yaml.string("server:\n  host: localhost\n  port: 8080\n  extra: value\n");
 
         IllegalArgumentException exception = assertThrows(IllegalArgumentException.class,
-                () -> builder.build().build());
+                () -> builder.build().yaml("server:\n  host: localhost\n  port: 8080\n  extra: value\n").build());
 
         assertTrue(exception.getMessage().contains("key is not declared by the template"));
     }

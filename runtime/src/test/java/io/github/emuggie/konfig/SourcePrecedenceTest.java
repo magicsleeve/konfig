@@ -14,15 +14,16 @@ class SourcePrecedenceTest {
 
         KonfigLoader.Builder<Configuration> builder =
                 Konfig.builder(Configuration.class);
-        builder.property
-                .setDelimiter("/")
-                .file(TestResources.path("/config/properties/all-sources.properties"));
-        builder.yaml.file(TestResources.path("/config/yaml/all-sources.yaml"));
-        builder.xml.file(TestResources.path("/config/xml/all-sources.xml"));
-        builder.json.file(TestResources.path("/config/json/all-sources.json"));
-        builder.env.setDelimiter("::").prefix("APP");
+        builder.property.setDelimiter("/");
+        builder.env.setDelimiter("::");
 
-        Configuration config = builder.build().load();
+        Configuration config = builder.build()
+                .file(TestResources.path("/config/properties/all-sources.properties"))
+                .file(TestResources.path("/config/yaml/all-sources.yaml"))
+                .file(TestResources.path("/config/xml/all-sources.xml"))
+                .file(TestResources.path("/config/json/all-sources.json"))
+                .env("APP")
+                .load();
 
         assertEquals("from-properties", config.server().name());
         assertEquals(path, config.server().host());

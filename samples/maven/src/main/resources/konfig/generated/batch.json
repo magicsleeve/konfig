@@ -1,0 +1,5 @@
+{
+  "storage": { "bucket": "String", "region": "String" },
+  "partitions": ["String"],
+  "quotas": "Map<String, Integer>"
+}

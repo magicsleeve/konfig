@@ -163,8 +163,8 @@ class KonfigGradlePluginTest {
                     public KonfigLoader<?> libraryConfig() {
                         return Konfig.builder()
                             .template("schema.xml")
-                            .resource("a.xml")
-                            .build();
+                            .build()
+                            .resource("a.xml");
                     }
                 }
                 """);

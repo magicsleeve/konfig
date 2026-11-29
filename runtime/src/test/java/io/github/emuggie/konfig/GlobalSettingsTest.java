@@ -22,9 +22,8 @@ class GlobalSettingsTest {
         Konfig.Settings.yaml.setLocator(KebabCaseLocator.INSTANCE);
         KonfigLoader.Builder<ServiceConfig> builder = Konfig.builder(ServiceConfig.class);
         builder.template("templates/naming/kebab.yaml");
-        builder.yaml.string("service-name: orders\n");
 
-        assertEquals("orders", builder.build().build().serviceName());
+        assertEquals("orders", builder.build().yaml("service-name: orders\n").build().serviceName());
     }
 
     @Test
@@ -32,9 +31,9 @@ class GlobalSettingsTest {
         Konfig.Settings.yaml.setLocator(KebabCaseLocator.INSTANCE);
         KonfigLoader.Builder<ServiceConfig> builder = Konfig.builder(ServiceConfig.class);
         builder.template("templates/naming/kebab.yaml");
-        builder.yaml.setLocator(ExactLocator.INSTANCE).string("service-name: orders\n");
+        builder.yaml.setLocator(ExactLocator.INSTANCE);
 
-        assertThrows(RuntimeException.class, () -> builder.build().build());
+        assertThrows(RuntimeException.class, () -> builder.build().yaml("service-name: orders\n").build());
     }
 
     @Test
@@ -42,8 +41,7 @@ class GlobalSettingsTest {
         Konfig.Settings.yaml.setLocator(KebabCaseLocator.INSTANCE);
         KonfigLoader.Builder<ServiceConfig> builder = Konfig.builder(ServiceConfig.class);
         builder.template("templates/naming/kebab.yaml");
-        builder.yaml.string("service-name: orders\n");
-        KonfigLoader<ServiceConfig> loader = builder.build();
+        KonfigLoader<ServiceConfig> loader = builder.build().yaml("service-name: orders\n");
 
         Konfig.Settings.yaml.setLocator(ExactLocator.INSTANCE);
 

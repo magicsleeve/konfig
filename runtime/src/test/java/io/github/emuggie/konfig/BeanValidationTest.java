@@ -11,11 +11,11 @@ class BeanValidationTest {
 
     @Test
     void validatesNestedConfigurationAutomatically() throws Exception {
-        KonfigLoader.Builder<AppConfig> builder = Konfig.builder(AppConfig.class);
-        builder.json.string("{\"server\":{\"host\":\" \"}}");
+        KonfigLoader<AppConfig> loader = Konfig.builder(AppConfig.class).build()
+                .json("{\"server\":{\"host\":\" \"}}");
 
         ConstraintViolationException exception =
-                assertThrows(ConstraintViolationException.class, () -> builder.build().load());
+                assertThrows(ConstraintViolationException.class, loader::load);
 
         assertEquals(
                 "server.host",
@@ -26,9 +26,8 @@ class BeanValidationTest {
     void buildsUnconstrainedConfiguration() throws Exception {
         KonfigLoader.Builder<UnconstrainedConfig> builder =
                 Konfig.builder(UnconstrainedConfig.class);
-        builder.json.string("{\"name\":\"loaded\"}");
 
-        UnconstrainedConfig config = builder.build().load();
+        UnconstrainedConfig config = builder.build().json("{\"name\":\"loaded\"}").load();
 
         assertEquals("loaded", config.name());
     }

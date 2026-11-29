@@ -1,0 +1,2 @@
+[worker]
+parallelism = 16

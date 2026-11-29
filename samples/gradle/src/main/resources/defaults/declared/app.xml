@@ -1,0 +1,12 @@
+<config>
+    <features>
+        <feature>
+            <name>search</name>
+            <enabled>true</enabled>
+        </feature>
+        <feature>
+            <name>recommendation</name>
+            <enabled>false</enabled>
+        </feature>
+    </features>
+</config>

@@ -41,7 +41,7 @@
 | 역할 | 메서드 | 목적 |
 |---|---|---|
 | **템플릿 (스키마 정의 + 초기값)** | `.template(classpathPath)`, `.templates(classpathPaths...)` | 빌드 생성 단계가 읽어 클래스 생성 / 런타임 등록 시 호환성 검사 / `build()` 시 초기값 적용 |
-| **실제 설정 입력 (런타임 값)** | `.yaml.file()`, `.toml.file()`, `.resource()` 등 | 파일시스템 또는 classpath 리소스에서 런타임 값 로딩 |
+| **실제 설정 입력 (런타임 값)** | 로더의 `.file()`, `.resource()`, `.yaml(text)`, `.env()` 등 (builder에는 없음) | 파일시스템 또는 classpath 리소스에서 런타임 값 로딩 |
 
 템플릿은 키별 타입과 선언 포맷을 계약으로 정의한다. JSON 템플릿에 선언된 키는 JSON source로만 제공할 수 있다. `.build()`는 각 source에서 넘어온 키가 스키마에 있는지, 키에 허용된 포맷인지, 값의 타입이 맞는지 검증한다.
 
@@ -188,8 +188,8 @@ AppConfig overridden = com.example.konfig.AppSpec.appConfig().file("config/overr
 
 - 지원 포맷: YAML, JSON, TOML, Properties, XML, `.env`
 - `.env`는 한 줄에 `KEY=value`를 사용하고, `#` 주석과 따옴표로 감싼 값을 허용한다
-- `.env` 템플릿에는 prefix 없는 환경변수 이름을 선언한다. prefix는 배포 환경의 관심사라 `env.prefix(...)`로 런타임에만 붙인다
-- 환경변수 이름 규칙은 `NamingLocator`로 정한다(결정, 2.9). 기본은 `UpperSnakeCaseLocator`. 엔진이 필드 이름 조각마다 규칙을 적용하고 env delimiter로 잇는다. `env.prefix(...)`는 변환 없이 `prefix + delimiter + 이름`으로 붙인다
+- `.env` 템플릿에는 prefix 없는 환경변수 이름을 선언한다. prefix는 배포 환경의 관심사라 로더의 `env(prefix)`로 런타임에만 붙인다
+- 환경변수 이름 규칙은 `NamingLocator`로 정한다(결정, 2.9). 기본은 `UpperSnakeCaseLocator`. 엔진이 필드 이름 조각마다 규칙을 적용하고 env delimiter로 잇는다. 로더의 `env(prefix)`는 변환 없이 `prefix + delimiter + 이름`으로 붙인다
 - `.env` 키를 속성 경로로 바꾸는 것은 생성 record에서 다른 포맷 템플릿의 객체와 합칠 때만 쓰며, locator 없이 고정 규칙(소문자화 후 delimiter로 분리)을 쓴다. 생성 컴포넌트에는 원래 env 이름이 어노테이션으로 붙으므로 값 바인딩은 이 규칙과 무관하게 정확하다
 - `.env` 템플릿의 변수 치환은 지원하지 않는다
 - 초기 타입 키워드: `"DateTime"` → `DATE_TIME`, `"Date"` → `DATE`, `"Time"` → `TIME`, `"Instant"` → `INSTANT`
@@ -267,7 +267,7 @@ record Server(
 - 키 결정 순서(결정): `name` → 어노테이션 `locator` → KonfigLoader 포맷별 locator
   - `name`이 있으면 그대로 쓴다. 없으면 어노테이션 converter가 기본 표시 클래스(`<포맷>DefaultConverter`)가 아닐 때 그 converter의 `toPropertyKey`로 필드 이름에서 키를 만든다. 그 외에는 KonfigLoader의 포맷별 converter로 만든다
   - `name`을 먼저 보는 이유: converter를 먼저 보면 기본 converter 여부와 name 유무의 조합으로 분기가 복잡해진다
-  - `SystemEnv`에서 `name`이 없으면 부모 경로와 필드 이름을 env delimiter로 이은 뒤 env converter로 이름을 만든다. `env.prefix(...)`는 적용하지 않는다
+  - `SystemEnv`에서 `name`이 없으면 부모 경로와 필드 이름을 env delimiter로 이은 뒤 env converter로 이름을 만든다. 로더의 `env(prefix)`는 적용하지 않는다
 - deserializer(결정): 포맷별 인터페이스를 구현하고, 각 포맷의 원본 노드를 받는다. 대상 타입은 구현 클래스의 제네릭 `T`로 정한다
 
   | 포맷 | 인터페이스 | 받는 값 |
@@ -285,6 +285,8 @@ record Server(
   - 템플릿 초기값(1.4)도 같은 deserializer를 거친다
   - KonfigLoader 단위 기본 deserializer(결정): 소스 그룹의 `setDeserializer(...)`로 포맷별 기본 deserializer를 바꾼다. 적용 순서는 어노테이션 deserializer → 소스 그룹 deserializer → 기본 deserializer. 소스 그룹 deserializer의 결과가 필드 타입이 아니면 기본 변환을 거친다
 - Builder API(결정): 설정 메서드는 `set` 접두사를 쓴다. 소스 그룹은 `setLocator`, `setDeserializer`, `setDelimiter`, Builder 본체는 `setValidator`. 소스를 추가하는 메서드(`file`, `string`, `prefix` 등)와 구분하기 위해서다. `Builder.configure(...)`는 제거했다
+- Builder와 로더의 역할 분리(결정): Builder는 계약만 정의한다(템플릿, `className`, `setValidator`, 포맷별 `setLocator`·`setDeserializer`·`setDelimiter`). 값 source는 모두 `build()`로 만든 `KonfigLoader`에 추가한다(`file`, `resource`, `json/yaml/toml/xml(text)`, `properties(Properties)`, `env()`, `env(prefix)`, `clearEnv()`). 로더는 불변이라 source 메서드는 복사본을 반환한다. 기본값도 호출하는 쪽이 로더에 가장 먼저 추가하는 source다. Spec(=계약)과 값의 출처를 분리하고, 기본값 순서를 호출 코드에서 드러내기 위해서다
+  - 포맷을 지정해 확장자와 무관하게 파일을 읽던 `builder.json.file(...)` 류는 없앴다. `file(...)`은 확장자로 포맷을 고른다. 포맷별 그룹 클래스 이름은 `*Sources`에서 `*Settings`로 바꿨다
 - 설정 보관(결정): 포맷별 설정은 `KonfigSettings`의 내부 클래스(`json`, `yaml`, `toml`, `xml`, `properties`, `systemEnv`)로 둔다. 전역 설정은 `Konfig.Settings`(static final)이고 `Konfig.Settings.json.setLocator(...)`처럼 바꾼다. Builder는 생성 시 전역 설정을 복사하고, 소스 그룹 setter는 그 복사본만 바꾼다. `build()` 시 다시 복사해 로더에 고정하므로 이후 전역 설정 변경은 이미 만든 로더에 영향을 주지 않는다. 설정 클래스를 `Konfig` 밖에 두어 `Konfig`가 비대해지지 않게 한다
 - 로더 이름(결정): 설정 정의 객체는 독립 클래스 `KonfigLoader<T>`다. 템플릿·source를 담고 `build()`로 설정 객체를 읽어 만드는 역할이라 Loader로 정했다. 로더를 꺼내는 정적 API는 `Konfig.getLoader(...)`다. 생성은 파사드 `Konfig.builder()`로 한다 이전 이름은 `Konfig.ValueObject`
 - (이전 결정) 포맷별 Configuration 레코드와 이를 받는 `Builder.yaml(YamlConfiguration)` 류, `KonfigLoader.xxxConfiguration()` 접근자는 외부 API로 둘 이유가 없어 제거했다
@@ -297,7 +299,7 @@ record Server(
     - `relative = true`(기본): 필드를 담은 객체의 경로 기준 상대 경로. 최상위 타입에서는 루트 기준과 같다
     - `relative = false`: 템플릿 루트 기준 절대 경로. 깊은 물리 키를 다른 위치의 논리 필드로 옮길 때 쓴다
     - 키에 `.`이 들어간 경우: 기준 객체에서 남은 경로 전체(`.` 포함)를 하나의 키로 먼저 찾는다. 없으면 첫 `.` 앞 세그먼트로 한 단계 내려가 나머지 경로에 같은 규칙을 반복한다. 따라서 이스케이프 문법은 두지 않는다
-  - `SystemEnv`: 환경변수 이름 그대로(exact). `env.prefix(...)`는 적용하지 않는다. prefix는 전역 규칙이고, 특정 환경변수를 지정하는 것은 exact여야 직관적이다
+  - `SystemEnv`: 환경변수 이름 그대로(exact). 로더의 `env(prefix)`는 적용하지 않는다. prefix는 전역 규칙이고, 특정 환경변수를 지정하는 것은 exact여야 직관적이다
   - `name`은 converter를 거치지 않는다
 - 검증:
   - 구조화 포맷: `name` 경로가 같은 포맷의 템플릿에 선언되어 있어야 한다. 다른 포맷 템플릿에만 있으면 오류
@@ -403,6 +405,26 @@ record Server(
   - mixin: deserializer 필드 아래 타입에서 어노테이션이 붙은 필드만 추가 바인딩으로 모은다. 인스턴스 생성 시 deserializer 결과의 나머지 값은 유지하고 그 필드만 덮어 새로 구성한다(record는 canonical 생성자로 다시 만든다). deserializer 값이 없고 하위 값만 있으면 하위 값으로 객체를 만든다
   - 경고: 현재 경고로 낼 항목이 없다(사용되지 않은 키도 오류). 출력 경로는 경고 항목이 생길 때 추가한다
 - **런타임 값 처리**: deserializer(또는 기본 변환)로 필드 타입에 맞추고, source 키가 같은 포맷 템플릿에 선언됐는지(출처)만 확인한다. 값 타입 검증은 변환 성공 여부로 대신한다. 값이 없으면 `null` 또는 기본형 기본값으로 둔다. 필수 여부는 나중에 정한다
+
+### 2.12 필수·선택·기본값 표기 (결정, 미구현)
+
+2.11의 "템플릿에는 타입만 적는다"를 보완한다. 템플릿 기본값을 없앴던 이유는 값이 타입인지 기본값인지 표기가 명시적이지 않아서였다. 아래 표기는 타입을 항상 먼저 적고 기본값을 괄호로 구분하므로 그 문제가 없다.
+
+| 표기 | 의미 |
+| --- | --- |
+| `int` | 필수(기본). 모든 source를 적용한 뒤 값이 없으면 `build()`에서 오류 |
+| `int(8080)` | 기본값. 템플릿 기본값을 가장 먼저 적용하고 source가 덮어쓴다 |
+| `Integer?` | 선택. 값이 없으면 `null` |
+| `String()` | 기본값이 빈 문자열 |
+
+- 기본값 해석: 첫 `(`부터 마지막 `)`까지를 기본값으로 본다(`String(a(b)c)` → `a(b)c`). 이스케이프 규칙은 두지 않는다
+- 기본값은 템플릿 파싱 때 선언 타입으로 변환해 본다. 날짜·시간은 ISO 형식만 받는다. 변환 실패는 템플릿 오류다(플러그인 사용 시 빌드 오류)
+- 템플릿 오류: `int?`(기본형은 null 불가, `Integer?` 사용), `String(x)?`(기본값과 선택은 모순), Map·리스트·객체의 기본값(기본값 파일로 넣는다)
+- 리스트 원소 `["String?"]`는 원소의 null 허용이다. 리스트·객체 자체는 필수로 본다(하위 값이 하나도 없으면 오류). 선택 표기가 필요해지면 그때 정한다
+- 필수 검사는 값이 있어야 판단할 수 있으므로 런타임 `build()`에서 모든 source를 적용한 뒤 한 번에 하고, 빠진 키를 포맷과 함께 모아 보고한다. 빌드 시점에는 표기 오류만 잡는다
+- 생성 타입: `?`이면 래퍼 타입, 그 외는 템플릿 타입 그대로
+- 범위(min/max) 같은 세부 검증은 템플릿에 넣지 않는다. 사용자 타입의 Jakarta Bean Validation 어노테이션이 담당하고, 템플릿은 타입·필수 여부·기본값만 제공한다
+- 이 결정으로 4.8-1(필수 여부 표기)과 4.10-1(기본형/래퍼로 필수 표현)을 닫는다. 기본형/래퍼 구분은 필수 여부가 아니라 타입 일치에만 쓴다
 
 ---
 
@@ -513,13 +535,13 @@ record Server(
 2. **기준 노드 (결정)**: 루트를 넘긴다. 컬렉션 원소 안 어노테이션이 금지되어 있어 부모 기준이 필요 없다. 원소 안 어노테이션을 허용하게 되면 다시 검토한다
 3. **역방향 검증 (결정, 구현)**: source의 모든 키가 템플릿에 선언됐는지 볼 때 Map 필드·사용자 deserializer 하위 트리를 제외하려면 Locator가 돌려준 노드의 위치를 알아야 한다. 트리에서 같은 객체(identity)를 찾아 위치를 얻는다. `JsonNode`·`Element`는 가능하고, 리프가 `Integer`·`String`인 `Map` 트리는 불가능하다(1번과 연결)
 4. **XML 규칙**: 속성 지원(현재 미지원, `@이름` 후보), 리스트 판별을 영어 복수형 추측(`XmlDefaultDeserializer.isCollectionWrapper`)에서 필드 타입 기준으로 변경, 반복 요소 처리가 `NativeNodes`와 `XmlDefaultDeserializer`에 중복 구현된 것 통합(4.1-4)
-5. **평평한 포맷 (결정, 구현)**: Properties Locator는 정규화된 키 맵을 받아 키를 반환한다. 환경변수는 사용자 Locator 없이 `NamingLocator`와 `name`만 쓴다. `env.prefix(...)`는 변환 없이 붙인다
+5. **평평한 포맷 (결정, 구현)**: Properties Locator는 정규화된 키 맵을 받아 키를 반환한다. 환경변수는 사용자 Locator 없이 `NamingLocator`와 `name`만 쓴다. 로더의 `env(prefix)`는 변환 없이 붙인다
 6. **작명 (결정, 구현)**: Locator 인터페이스와 헬퍼 이름. 남는 이름 변환 클래스는 포맷이 아니라 기능 기준으로 짓는다(`Exact`, `KebabCase`(현재 이름 `CamelCase`는 실제 동작과 반대), `UpperSnakeCase`). 어노테이션 기본값은 포맷별 `<포맷>DefaultConverter` 표시 클래스 대신 "설정을 따른다"는 표시 하나로 둔다. deserializer도 기본 구현과 "설정을 따른다" 표시를 분리한다
 7. **`name` 표기**: `.` 포함 키 추측 규칙(2.8)을 유지할지, 명시적 표기로 바꿀지
 
 ### 4.10 타입 명시 템플릿 후속 (2.11)
 
-1. 기본형/래퍼 구분으로 필수·null 허용을 표현할지(4.8-1과 함께 결정)
+1. ~~기본형/래퍼 구분으로 필수·null 허용을 표현할지~~ 2.12로 결정(필수·선택·기본값 표기)
 2. XML에서 객체 값 Map 표기: XML 요소 이름에는 `$`를 쓸 수 없다. 후보는 네임스페이스 요소(`<k:key xmlns:k="urn:konfig">`) 등
 3. 타입 어휘 확장 범위(`float`, `short`, `byte`, `char`, `Duration`, enum 등)
 4. **기본값 파일과 컬렉션 (결정, 구현)**: 템플릿은 충돌하면 안 되지만 source 값은 항상 덮어쓸 수 있어야 한다. 그래서 "컬렉션은 한 source에서만 받는다" 규칙을 폐기하고 뒤 source가 컬렉션과 Map을 통째로 교체한다(2.5). 이전의 Map 엔트리 병합도 폐기했다

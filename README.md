@@ -26,16 +26,18 @@ Konfig는 설정 템플릿을 기준으로 Java 설정 타입을 만들고, 런�
 ./gradlew build
 ```
 
-모듈별 산출물은 `runtime/build/libs`, `plugins/gradle/build/libs`, `plugins/maven/build/libs`에 생성됩니다. 샘플 프로젝트는 `samples/gradle`과 `samples/maven`에 있습니다. 현재 버전은 `0.1.0-SNAPSHOT`이며, Gradle 설정에는 Maven Central 또는 Gradle Plugin Portal 배포가 구성되어 있지 않습니다. 아래 설치 예시의 좌표는 게시된 최신 버전을 가리키지 않습니다. 외부 프로젝트에서 사용하려면 모듈을 로컬 또는 사내 Maven 저장소에 게시하고, Gradle 플러그인도 해당 빌드에서 사용할 수 있도록 설정해야 합니다.
+모듈별 산출물은 `runtime/build/libs`, `plugins/gradle/build/libs`, `plugins/maven/build/libs`에 생성됩니다. 샘플 프로젝트는 `samples/gradle`, `samples/maven`, `samples/gradle-without-plugin`에 있습니다. 현재 버전은 `0.1.0-SNAPSHOT`이며, Gradle 설정에는 Maven Central 또는 Gradle Plugin Portal 배포가 구성되어 있지 않습니다. 아래 설치 예시의 좌표는 게시된 최신 버전을 가리키지 않습니다. 외부 프로젝트에서 사용하려면 모듈을 로컬 또는 사내 Maven 저장소에 게시하고, Gradle 플러그인도 해당 빌드에서 사용할 수 있도록 설정해야 합니다.
 
-두 샘플은 반환 타입별로 예제를 구성합니다. `KonfigLoader<?>`에서 생성되는 record, 선언한 `ServerConfig` record, `Map<String, Object>` 반환 예제가 있습니다. 각 Spec은 YAML·JSON·TOML·Properties·XML 템플릿을 함께 지정합니다. main에서는 클래스패스 리소스와 환경 변수 source를 순서대로 섞어 적용합니다. 이후 source가 앞 source의 같은 키 값을 덮어씁니다.
+샘플은 사용 방식별로 나뉩니다. 플러그인을 쓰는 `samples/gradle`·`samples/maven`에는 타입 지정과 자동 생성(Map 반환 포함) 케이스가, `samples/gradle-without-plugin`에는 플러그인 없이 타입을 지정해 읽는 케이스가 있습니다. 케이스별 설정 항목과 실행 방법은 [samples/README.md](samples/README.md)에 정리했습니다.
 
-샘플의 설정 값은 `src/main/resources/konfig/`와 `src/main/resources/config/`에 두고 `.resource(...)`로 읽습니다. Gradle 샘플은 `run` 작업에서 환경 변수 예제를 설정합니다. 저장소 루트에서 `./gradlew publishToMavenLocal`을 실행한 뒤 샘플을 실행할 수 있습니다.
+저장소 루트에서 `./gradlew publishToMavenLocal`을 실행한 뒤 샘플을 실행할 수 있습니다.
 
 ```shell
 ./gradlew publishToMavenLocal
 ./gradlew -p samples/gradle run
-SERVER_HOST=from-environment SERVER_PORT=9090 mvn -f samples/maven/pom.xml compile exec:java
+./gradlew -p samples/gradle runGenerated
+./gradlew -p samples/gradle-without-plugin run
+(cd samples/maven && DB_PASSWORD=from-environment mvn compile exec:java)
 ```
 
 ## 설치
@@ -134,7 +136,7 @@ AppConfig config = AppSpec.appConfig()
         .build();
 ```
 
-템플릿은 `.yaml`, `.yml`, `.json`, `.toml`, `.properties`, `.xml`, `.env` 파일을 지원합니다. 런타임 파일과 리소스는 YAML, JSON, TOML, XML, Properties 포맷을 지원하며 `.file(...)`과 `.resource(...)`가 확장자로 포맷을 선택합니다. TOML 문자열은 `builder.toml.string(...)`으로 전달할 수 있습니다. `.env` 템플릿은 `KEY=타입` 형식입니다(예: `SERVER_PORT=int`). `env.prefix(...)`를 지정해도 템플릿 이름에서 prefix를 제거하지 않으며, 변수 치환은 수행하지 않습니다.
+템플릿은 `.yaml`, `.yml`, `.json`, `.toml`, `.properties`, `.xml`, `.env` 파일을 지원합니다. 런타임 파일과 리소스는 YAML, JSON, TOML, XML, Properties 포맷을 지원하며 `.file(...)`과 `.resource(...)`가 확장자로 포맷을 선택합니다. 문자열은 로더의 `json(...)`, `yaml(...)`, `toml(...)`, `xml(...)`로 전달할 수 있습니다. `.env` 템플릿은 `KEY=타입` 형식입니다(예: `SERVER_PORT=int`). `env("APP")`처럼 접두사를 지정해도 템플릿 이름에서 접두사를 제거하지 않으며, 변수 치환은 수행하지 않습니다.
 
 플러그인이 처리하는 Spec의 각 설정 메서드는 `builder.template(path)`로 템플릿을 하나 이상 등록해야 합니다. 템플릿이 없는 설정은 빌드 오류입니다.
 
@@ -190,7 +192,7 @@ public final class AppSpec {
 - `@Konfig.Configuration`이 없는 클래스는 등록할 수 없습니다.
 - 레지스트리는 설정 정의만 재사용합니다. `build()`는 호출할 때마다 소스에서 값을 다시 읽으며, 로드 결과는 캐싱하지 않습니다.
 
-접근자가 반환하는 `KonfigLoader`는 불변입니다. `.file(...)`, `.resource(...)`, `.env()`는 소스를 추가한 복사본을 반환하고, `.build()`는 값을 적용한 뒤 Jakarta Bean Validation을 실행해 설정 객체를 반환합니다.
+접근자가 반환하는 `KonfigLoader`는 불변입니다. `.file(...)`, `.resource(...)`, `.env()` 등 source 메서드는 소스를 추가한 복사본을 반환하고, `.build()`는 값을 적용한 뒤 Jakarta Bean Validation을 실행해 설정 객체를 반환합니다.
 
 템플릿은 앱 설정의 계약입니다. 앱이 읽는 모든 키는 필수 여부와 관계없이 템플릿에 선언되어야 하며, 환경 변수만 읽는 설정도 `.env` 템플릿을 지정해야 합니다. 템플릿은 키별 타입과 선언된 입력 포맷도 정합니다. JSON 템플릿에 선언된 키의 값은 JSON source에서 와야 하며, 같은 키의 YAML 값은 타입과 내용이 맞더라도 `.build()`에서 거부됩니다. source에 템플릿에 없는 키가 있거나 값을 선언한 타입으로 해석할 수 없으면 예외가 발생합니다.
 
@@ -232,7 +234,7 @@ record Server(
 - 어노테이션 필드는 지정한 포맷의 source에서만 값을 받습니다. 키는 같은 포맷의 템플릿에 선언되어 있어야 합니다.
 - 키는 `name` → 어노테이션 `locator` → KonfigLoader의 포맷별 locator 순서로 정합니다. `name`을 생략하면 locator로 키를 찾습니다(아래 "키 탐색: Locator").
 - `relative`(기본값 `true`)이면 필드를 담은 객체의 경로 기준, `false`이면 템플릿 루트 기준 경로입니다. 키에 `.`이 포함되면 남은 경로 전체를 하나의 키로 먼저 찾고, 없으면 첫 `.` 앞 세그먼트로 내려가 같은 규칙을 반복합니다.
-- `@Konfig.SystemEnv`는 `env.prefix(...)`를 적용하지 않습니다. 이름은 `.env` 템플릿에 같은 이름으로 선언되어 있어야 합니다. 환경 변수에는 `locator` 속성이 없습니다.
+- `@Konfig.SystemEnv`는 `env("APP")` 같은 접두사를 적용하지 않습니다. 이름은 `.env` 템플릿에 같은 이름으로 선언되어 있어야 합니다. 환경 변수에는 `locator` 속성이 없습니다.
 - 한 키에는 필드 하나만 묶을 수 있고, 같은 키를 여러 템플릿에 선언할 수 없습니다(키 점유 규칙).
 - 상위 객체 키는 템플릿에 없어도 됩니다. 컬렉션 원소 타입 안의 필드에는 아직 어노테이션을 쓸 수 없습니다.
 
@@ -282,45 +284,52 @@ deserializer의 `T`가 필드 타입과 맞지 않으면 호환성 검사에서 
 
 ## 설정 소스
 
-| 소스 | 사용법 | 기본 키 예시 |
+builder는 템플릿, 클래스 이름, validator, 포맷별 locator·deserializer·구분자 같은 계약만 정의합니다. 값을 읽는 source는 `build()`로 만든 `KonfigLoader`에 추가합니다. `KonfigLoader`는 불변이라 source 메서드는 source를 덧붙인 복사본을 반환합니다. 생성 접근자가 반환하는 로더도 같습니다.
+
+```java
+KonfigLoader<AppConfig> loader = Konfig.builder(AppConfig.class)
+        .templates("konfig/app.yaml", "konfig/app.env")
+        .build();
+
+AppConfig config = loader
+        .resource("defaults/app.yaml")
+        .file("config/production.yaml")
+        .env()
+        .build();
+```
+
+| source | 로더 메서드 | 기본 키 예시 |
 | --- | --- | --- |
-| Properties 파일 | `builder.property.file("application.properties")` | `server.host=localhost` |
-| `Properties` 객체 | `builder.property.property(properties)` | `server.host` |
-| 환경 변수 전체 | `builder.env.all()` | `SERVER_HOST` |
-| 접두사가 있는 환경 변수 | `builder.env.prefix("APP")` | `APP_SERVER_HOST` |
-| 환경 변수 사용 안 함 | `builder.env.none()` | 이전 환경 변수 적용을 취소 |
-| 클래스패스 리소스 | `builder.resource("config/application.xml")` | dependency JAR 내부 리소스 |
-| JSON 파일/문자열 | `builder.json.file("application.json")` 또는 `builder.json.string(jsonText)` | `{"server":{"host":"localhost"}}` |
-| YAML 파일/문자열 | `builder.yaml.file("application.yaml")` 또는 `builder.yaml.string(yamlText)` | `server:` 아래 `host:` |
-| XML 파일/문자열 | `builder.xml.file("application.xml")` 또는 `builder.xml.string(xmlText)` | `<server><host>localhost</host></server>` |
-| TOML 파일/문자열 | `builder.toml.file("application.toml")` 또는 `builder.toml.string(tomlText)` | `[server]` 아래 `host = "localhost"` |
+| 파일 | `file("config/application.yaml")`, `file(Path)` | 확장자로 포맷 선택(`.yaml`/`.yml`, `.json`, `.toml`, `.xml`, `.properties`) |
+| 클래스패스 리소스 | `resource("defaults/application.yaml")` | dependency JAR 내부 리소스 |
+| 문자열 | `json(text)`, `yaml(text)`, `toml(text)`, `xml(text)` | `{"server":{"host":"localhost"}}` |
+| `Properties` 객체 | `properties(properties)` | `server.host` |
+| 환경 변수 전체 | `env()` | `SERVER_HOST` |
+| 접두사가 있는 환경 변수 | `env("APP")` | `APP_SERVER_HOST` |
+| 환경 변수 적용 취소 | `clearEnv()` | 앞서 적용한 환경 변수 값을 취소 |
 
-`file`은 `String` 경로와 `Path`를 모두 받습니다. JSON 문서의 최상위 값은 객체여야 하며, YAML은 최상위 매핑을 사용해야 합니다. XML의 루트 요소는 문서 래퍼로 취급되어 객체 경로에는 포함되지 않습니다.
+source는 추가한 순서대로 적용되고, 뒤 source가 값을 덮어씁니다. JSON 문서의 최상위 값은 객체여야 하며, YAML은 최상위 매핑을 사용해야 합니다. XML의 루트 요소는 문서 래퍼로 취급되어 객체 경로에는 포함되지 않습니다.
 
-`resource(...)`는 설정 클래스의 classloader에서 리소스를 찾아 YAML, JSON, TOML, XML, Properties 값을 읽습니다. 경로는 클래스패스 루트 기준이며, 앞의 `/`는 생략할 수 있습니다. 템플릿 경로도 같은 규칙을 따릅니다.
-
-JSON, YAML, XML 설정은 `string(...)`에 직접 전달할 수 있으며, 파일 소스와 마찬가지로 추가한 순서대로 적용됩니다.
+`resource(...)`는 설정 클래스의 classloader에서 리소스를 찾습니다. 경로는 클래스패스 루트 기준이며, 앞의 `/`는 생략할 수 있습니다. 템플릿 경로도 같은 규칙을 따릅니다.
 
 ### 환경 변수 선택과 초기화
 
-- `all()`은 설정 객체의 속성명과 일치하는 환경 변수를 접두사 제한 없이 읽습니다.
-- `prefix("APP")`는 해당 접두사로 시작하는 속성 경로만 읽습니다. 기본 환경 변수 변환에서는 `APP_SERVER_HOST`가 `server.host`에 대응합니다.
-- `none()`은 해당 호출보다 앞서 적용한 환경 변수 값을 취소합니다. 앞서 적용한 다른 소스의 값은 유지됩니다. `none()` 이후 추가한 환경 변수 소스는 정상적으로 적용됩니다.
-
-호출 순서는 소스 적용 순서에도 반영됩니다. 따라서 `builder.env.all().none()`은 환경 변수를 읽은 뒤 그 적용을 취소합니다.
+- `env()`는 설정 객체의 속성명과 일치하는 환경 변수를 접두사 제한 없이 읽습니다.
+- `env("APP")`는 이름 앞에 접두사를 붙여 읽습니다. 기본 이름 규칙에서는 `APP_SERVER_HOST`가 `server.host`에 대응합니다.
+- `clearEnv()`는 해당 호출보다 앞서 적용한 환경 변수 값을 취소합니다. 다른 source의 값은 유지되고, 이후 추가한 환경 변수 source는 정상 적용됩니다.
 
 ## 키 탐색: Locator
 
 Properties는 기본 구분자로 `.`을 사용하고, 환경 변수는 `_`를 사용합니다. 두 소스의 구분자는 변경할 수 있습니다. 구분자는 엔진이 경로 조각을 이을 때만 쓰며, locator는 구분자를 다루지 않습니다.
 
 ```java
-builder.property
-        .setDelimiter("/")
-        .file("config/application.properties");
+builder.property.setDelimiter("/");
+builder.env.setDelimiter("_");
 
-builder.env
-        .setDelimiter("_")
-        .prefix("APP");
+AppConfig config = builder.build()
+        .file("config/application.properties")
+        .env("APP")
+        .build();
 ```
 
 locator는 필드의 Java 속성 경로(예: `server.listen.port`)로 템플릿과 source에서 노드를 찾습니다. 같은 locator를 템플릿에 적용해 노드가 찾히면 선언된 필드이고, source에 적용해 찾은 노드를 deserializer에 넘깁니다.
@@ -336,9 +345,7 @@ locator는 필드의 Java 속성 경로(예: `server.listen.port`)로 템플릿�
 이름 규칙만 바꾸는 경우는 `NamingLocator`를 씁니다. 필드 이름 한 조각만 바꾸면 경로 조각 분리와 연결은 엔진이 합니다. 기본 제공 구현은 `ExactLocator`(기본값), `KebabCaseLocator`(`serviceName` → `service-name`), `UpperSnakeCaseLocator`(환경 변수 기본값)이며, `NamingLocator.of(name -> ...)`로 직접 만들 수 있습니다. 이때 템플릿에 적힌 철자만 인정하며 다른 표기는 거부됩니다.
 
 ```java
-builder.json
-        .setLocator(KebabCaseLocator.INSTANCE)
-        .file("config/application.json");
+builder.json.setLocator(KebabCaseLocator.INSTANCE);
 
 record AppConfig(
         @Konfig.Json(locator = LegacyPort.class) int port) {
@@ -355,7 +362,7 @@ final class LegacyPort implements JsonLocator {
 
 - 사용자 locator는 템플릿과 source에서 같은 위치를 가리켜야 합니다. source 키가 템플릿에 선언됐는지는 템플릿에서 찾은 위치를 기준으로 검증합니다.
 - 컬렉션 원소 안의 필드 이름에는 `NamingLocator`의 이름 규칙만 적용됩니다. 사용자 locator를 포맷 전체에 설정하면 원소 안 필드는 이름 그대로 찾습니다.
-- 환경 변수는 이름 규칙(`env.setLocator(NamingLocator)`)과 구분자만 설정합니다. 기본값 `UpperSnakeCaseLocator`는 `server.maxConnections`를 `SERVER_MAX_CONNECTIONS`로 바꿉니다. 특정 변수는 `@Konfig.SystemEnv(name = "...")`로 지정합니다. `.env` 템플릿에는 prefix 없는 이름을 선언하며, `env.prefix(...)`는 실행 시 이름 앞에 그대로 붙습니다.
+- 환경 변수는 이름 규칙(`env.setLocator(NamingLocator)`)과 구분자만 설정합니다. 기본값 `UpperSnakeCaseLocator`는 `server.maxConnections`를 `SERVER_MAX_CONNECTIONS`로 바꿉니다. 특정 변수는 `@Konfig.SystemEnv(name = "...")`로 지정합니다. `.env` 템플릿에는 prefix 없는 이름을 선언하며, 로더의 `env("APP")` 접두사는 실행 시 이름 앞에 그대로 붙습니다.
 
 ## Jakarta Bean Validation
 

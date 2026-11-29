@@ -15,10 +15,11 @@ class TemplateTypesTest {
     void appliesDefaultsFromASeparateSourceBeforeLaterSources() throws Exception {
         KonfigLoader.Builder<AppConfig> builder = Konfig.builder(AppConfig.class);
         builder.templates("templates/defaults/app.yaml", "templates/defaults/app.env");
-        builder.resource("config/defaults/app.yaml");
-        builder.yaml.string("port: 9090\ncreatedAt: 2026-01-01T10:00:00\n");
 
-        AppConfig config = builder.build().build();
+        AppConfig config = builder.build()
+                .resource("config/defaults/app.yaml")
+                .yaml("port: 9090\ncreatedAt: 2026-01-01T10:00:00\n")
+                .build();
 
         assertEquals("default-name", config.name());
         assertEquals(9090, config.port());
@@ -69,9 +70,8 @@ class TemplateTypesTest {
     void ignoresTransientFields() throws Exception {
         KonfigLoader.Builder<StatefulConfig> builder = Konfig.builder(StatefulConfig.class);
         builder.template("templates/defaults/app.yaml");
-        builder.resource("config/defaults/app.yaml");
 
-        StatefulConfig config = builder.build().build();
+        StatefulConfig config = builder.build().resource("config/defaults/app.yaml").build();
 
         assertEquals("default-name", config.name);
         assertNull(config.cache);

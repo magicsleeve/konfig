@@ -14,9 +14,10 @@ class MixinTest {
     void combinesDeserializedObjectWithAnnotatedPropertiesFromOtherKeys() throws Exception {
         KonfigLoader.Builder<Holder> builder = Konfig.builder(Holder.class);
         builder.template("templates/mixin/app.json");
-        builder.json.string("{\"data\":{\"id\":\"1\",\"name\":\"first\"},\"extra\":{\"label\":\"tagged\"}}");
 
-        Holder holder = builder.build().build();
+        Holder holder = builder.build()
+                .json("{\"data\":{\"id\":\"1\",\"name\":\"first\"},\"extra\":{\"label\":\"tagged\"}}")
+                .build();
 
         assertEquals(new Data("1", "first", "tagged"), holder.data());
     }

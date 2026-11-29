@@ -130,8 +130,6 @@ class KonfigGeneratorTest {
                     public KonfigLoader<Map<String, Object>> serverMap() {
                         return Konfig.<Map<String, Object>>builder()
                                 .templates("map.yaml", "map.toml")
-                                .resource("values.yaml")
-                                .resource("values.toml")
                                 .build();
                     }
                 }
@@ -147,7 +145,10 @@ class KonfigGeneratorTest {
                 package fixture;
                 public class Application {
                     public static Object load() throws Exception {
-                        return fixture.konfig.Spec.serverMap().build();
+                        return fixture.konfig.Spec.serverMap()
+                                .resource("values.yaml")
+                                .resource("values.toml")
+                                .build();
                     }
                 }
                 """);

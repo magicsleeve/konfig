@@ -1,0 +1,3 @@
+[worker]
+parallelism = "int"
+queue-capacity = "int"

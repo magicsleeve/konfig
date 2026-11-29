@@ -76,13 +76,11 @@ class KonfigSpecsTest {
 
         KonfigLoader.Builder<StringDateConfig> builder = Konfig.builder(StringDateConfig.class)
                 .template("templates/string-date.json");
-        builder.json.string("""
+        KonfigLoader<StringDateConfig> data = builder.build().json("""
                 {
                   "createdAt": "2026-11-27T00:00:00"
                 }
-                """);
-        builder.json.file(runtimeJson);
-        KonfigLoader<StringDateConfig> data = builder.build();
+                """).file(runtimeJson);
 
         StringDateConfig loaded = data.load();
         assertEquals(java.time.LocalDateTime.parse("2026-11-28T12:00:00"), loaded.createdAt());
@@ -92,8 +90,8 @@ class KonfigSpecsTest {
     void rejectsIncompatibleExplicitClassAgainstTemplate() throws Exception {
         KonfigLoader.Builder<MismatchedConfig> builder = Konfig.builder(MismatchedConfig.class)
                 .template("templates/bad.yaml");
-        builder.yaml.string("server:\n  host: localhost\n  port: 8080");
-        KonfigLoader<MismatchedConfig> data = builder.build();
+        KonfigLoader<MismatchedConfig> data = builder.build()
+                .yaml("server:\n  host: localhost\n  port: 8080");
 
         KonfigCompatibilityException exception = assertThrows(KonfigCompatibilityException.class, data::load);
         assertTrue(exception.mismatches().stream().anyMatch(m -> m.contains("server.port")));
@@ -235,8 +233,8 @@ class KonfigSpecsTest {
             KonfigLoader.Builder<AppConfig> builder =
                     Konfig.builder(AppConfig.class);
             templatePaths.forEach(builder::template);
-            builder.yaml.setLocator(KebabCaseLocator.INSTANCE).file(runtimeConfig);
-            return builder.build();
+            builder.yaml.setLocator(KebabCaseLocator.INSTANCE);
+            return builder.build().file(runtimeConfig);
         }
     }
 
@@ -321,8 +319,7 @@ class KonfigSpecsTest {
         KonfigLoader<CopyConfig> copyConfig() {
             KonfigLoader.Builder<CopyConfig> builder = Konfig.builder(CopyConfig.class)
                     .template("templates/copy.yaml");
-            builder.yaml.string("konfigOfCopyValue: original");
-            return builder.build();
+            return builder.build().yaml("konfigOfCopyValue: original");
         }
     }
 
@@ -331,8 +328,8 @@ class KonfigSpecsTest {
 
         KonfigLoader<ResourceConfig> resourceConfig() {
             return Konfig.builder(ResourceConfig.class)
-                    .resource("config/xml/nested.xml")
-                    .build();
+                    .build()
+                    .resource("config/xml/nested.xml");
         }
     }
 

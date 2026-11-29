@@ -1,0 +1,5 @@
+{
+  "storage": { "bucket": "ingest-dev", "region": "ap-northeast-2" },
+  "partitions": ["orders", "payments"],
+  "quotas": { "orders": 1000, "payments": 500 }
+}

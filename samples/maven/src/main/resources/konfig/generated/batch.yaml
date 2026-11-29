@@ -1,0 +1,7 @@
+job:
+  name: String
+  schedule: String
+  parallelism: int
+  retry:
+    max-attempts: int
+    backoff-millis: long

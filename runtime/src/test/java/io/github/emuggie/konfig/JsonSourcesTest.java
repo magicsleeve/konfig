@@ -11,9 +11,8 @@ class JsonSourcesTest {
     @Test
     void loadsJsonFromString() throws Exception {
         KonfigLoader.Builder<StringConfig> builder = Konfig.builder(StringConfig.class);
-        builder.json.string("{\"name\":\"from-string\"}");
 
-        StringConfig config = builder.build().load();
+        StringConfig config = builder.build().json("{\"name\":\"from-string\"}").load();
 
         assertEquals("from-string", config.name());
     }
@@ -21,9 +20,8 @@ class JsonSourcesTest {
     @Test
     void loadsNestedRecordsCollectionsAndUsesExactNamesByDefault() throws Exception {
         KonfigLoader.Builder<JsonConfig> builder = Konfig.builder(JsonConfig.class);
-        builder.json.file(TestResources.path("/config/json/config.json"));
 
-        JsonConfig config = builder.build().load();
+        JsonConfig config = builder.build().file(TestResources.path("/config/json/config.json")).load();
 
         assertEquals("from-json", config.serviceName());
         assertEquals("exact", config.server_name());
@@ -36,11 +34,11 @@ class JsonSourcesTest {
     void allowsExplicitCamelCaseConversion() throws Exception {
         KonfigLoader.Builder<CamelCaseConfig> builder =
                 Konfig.builder(CamelCaseConfig.class);
-        builder.json
-                .setLocator(KebabCaseLocator.INSTANCE)
-                .file(TestResources.path("/config/json/camel-case.json"));
+        builder.json.setLocator(KebabCaseLocator.INSTANCE);
 
-        CamelCaseConfig config = builder.build().load();
+        CamelCaseConfig config = builder.build()
+                .file(TestResources.path("/config/json/camel-case.json"))
+                .load();
 
         assertEquals("from-camel-case", config.serviceName());
     }

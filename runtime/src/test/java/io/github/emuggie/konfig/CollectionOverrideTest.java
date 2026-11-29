@@ -10,10 +10,8 @@ class CollectionOverrideTest {
     void laterSourcesReplaceCollections() throws Exception {
         KonfigLoader.Builder<TagConfig> builder = Konfig.builder(TagConfig.class);
         builder.template("templates/collection/tags.yaml");
-        builder.yaml.string("name: first\ntags: [a, b]\n");
-        builder.yaml.string("tags: [c]\n");
 
-        TagConfig config = builder.build().build();
+        TagConfig config = builder.build().yaml("name: first\ntags: [a, b]\n").yaml("tags: [c]\n").build();
 
         assertEquals("first", config.name());
         assertEquals(List.of("c"), config.tags());
@@ -23,10 +21,8 @@ class CollectionOverrideTest {
     void keepsCollectionsWhenLaterSourcesOnlyOverrideScalars() throws Exception {
         KonfigLoader.Builder<TagConfig> builder = Konfig.builder(TagConfig.class);
         builder.template("templates/collection/tags.yaml");
-        builder.yaml.string("name: first\ntags: [a, b]\n");
-        builder.yaml.string("name: second\n");
 
-        TagConfig config = builder.build().build();
+        TagConfig config = builder.build().yaml("name: first\ntags: [a, b]\n").yaml("name: second\n").build();
 
         assertEquals("second", config.name());
         assertEquals(List.of("a", "b"), config.tags());

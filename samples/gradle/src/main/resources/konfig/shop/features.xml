@@ -1,9 +1,0 @@
-<config>
-    <features>
-        <feature>
-            <name>String</name>
-            <enabled>boolean</enabled>
-            <rollout>int</rollout>
-        </feature>
-    </features>
-</config>

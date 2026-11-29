@@ -13,9 +13,8 @@ class KeyDirectionTest {
         KonfigLoader.Builder<ServiceConfig> builder = Konfig.builder(ServiceConfig.class);
         builder.template("templates/naming/kebab.yaml");
         builder.yaml.setLocator(KebabCaseLocator.INSTANCE);
-        builder.yaml.string("service-name: orders\n");
 
-        assertEquals("orders", builder.build().build().serviceName());
+        assertEquals("orders", builder.build().yaml("service-name: orders\n").build().serviceName());
     }
 
     @Test
@@ -23,10 +22,9 @@ class KeyDirectionTest {
         KonfigLoader.Builder<ServiceConfig> builder = Konfig.builder(ServiceConfig.class);
         builder.template("templates/naming/kebab.yaml");
         builder.yaml.setLocator(KebabCaseLocator.INSTANCE);
-        builder.yaml.string("service_name: orders\n");
 
         IllegalArgumentException exception = assertThrows(IllegalArgumentException.class,
-                () -> builder.build().build());
+                () -> builder.build().yaml("service_name: orders\n").build());
 
         assertTrue(exception.getMessage().contains("service_name"));
     }

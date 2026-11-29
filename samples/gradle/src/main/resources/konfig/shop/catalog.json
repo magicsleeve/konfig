@@ -1,6 +1,0 @@
-{
-  "catalog": {
-    "pricing": { "currency": "String", "discount-rate": "double", "maxPrice": "long" },
-    "badges": ["String"]
-  }
-}

@@ -33,7 +33,8 @@
           <specSourceDirectory>${project.basedir}/src/main/java</specSourceDirectory>
           <specResourceDirectory>${project.basedir}/src/main/resources</specResourceDirectory>
           <specIncludes>
-            <specInclude>org/example/ExampleSpec.java</specInclude>
+            <specInclude>org/example/declared/AppSpec.java</specInclude>
+            <specInclude>org/example/generated/BatchSpec.java</specInclude>
           </specIncludes>
         </configuration>
       </plugin>
@@ -42,7 +43,7 @@
         <artifactId>exec-maven-plugin</artifactId>
         <version>3.5.0</version>
         <configuration>
-          <mainClass>org.example.Main</mainClass>
+          <mainClass>org.example.declared.DeclaredMain</mainClass>
         </configuration>
       </plugin>
     </plugins>

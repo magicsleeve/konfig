@@ -30,17 +30,18 @@ class DeserializerTest {
         builder.templates("templates/deserializer/app.json", "templates/deserializer/app.yaml",
                 "templates/deserializer/app.toml", "templates/deserializer/app.xml",
                 "templates/deserializer/app.properties", "templates/deserializer/app.env");
-        builder.json.string("{\"timeout\":\"PT30S\",\"price\":{\"amount\":2500,\"currency\":\"USD\"},"
-                + "\"server\":{\"host\":\"localhost\"}}");
-        builder.yaml.string("homepage: https://example.com\nservice-name: shop\n");
-        builder.toml.string("[endpoint]\nhost = \"example.com\"\nport = 443\n");
-        builder.xml.string("<config><feature name=\"search\" enabled=\"true\"/></config>");
         java.util.Properties properties = new java.util.Properties();
         properties.setProperty("retry.delay", "PT1S");
-        builder.property.property(properties);
-        builder.env.prefix("KONFIG_UNUSED_PREFIX");
 
-        NativeConfig config = builder.build().build();
+        NativeConfig config = builder.build()
+                .json("{\"timeout\":\"PT30S\",\"price\":{\"amount\":2500,\"currency\":\"USD\"},"
+                        + "\"server\":{\"host\":\"localhost\"}}")
+                .yaml("homepage: https://example.com\nservice-name: shop\n")
+                .toml("[endpoint]\nhost = \"example.com\"\nport = 443\n")
+                .xml("<config><feature name=\"search\" enabled=\"true\"/></config>")
+                .properties(properties)
+                .env("KONFIG_UNUSED_PREFIX")
+                .build();
 
         assertEquals(Duration.ofSeconds(30), config.timeout());
         assertEquals(new Money(2500, "USD"), config.price());
@@ -60,10 +61,11 @@ class DeserializerTest {
         builder.json.setDeserializer(node -> node.isTextual()
                 ? node.asText().toUpperCase()
                 : JsonDefaultDeserializer.INSTANCE.deserialize(node));
-        builder.json.string("{\"timeout\":\"PT30S\",\"price\":{\"amount\":1,\"currency\":\"krw\"},"
-                + "\"server\":{\"host\":\"example.com\"}}");
 
-        FormatDefaultConfig config = builder.build().build();
+        FormatDefaultConfig config = builder.build()
+                .json("{\"timeout\":\"PT30S\",\"price\":{\"amount\":1,\"currency\":\"krw\"},"
+                        + "\"server\":{\"host\":\"example.com\"}}")
+                .build();
 
         assertEquals("EXAMPLE.COM", config.server().host());
         assertEquals(Duration.ofSeconds(30), config.timeout());

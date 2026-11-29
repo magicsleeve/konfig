@@ -19,10 +19,7 @@ class PropertiesTest {
         overrides.setProperty("server.host", "example.com");
 
         KonfigLoader.Builder<ServerConfig> builder = Konfig.builder(ServerConfig.class);
-        builder.property.file(firstFile);
-        builder.property.property(overrides);
-        builder.property.file(secondFile);
-        ServerConfig config = builder.build().load();
+        ServerConfig config = builder.build().file(firstFile).properties(overrides).file(secondFile).load();
 
         assertEquals("from-second-file", config.server.host);
         assertEquals(9090, config.server.port);
@@ -32,8 +29,9 @@ class PropertiesTest {
     void loadsPojoWithoutConfigurationAnnotation() throws Exception {
         KonfigLoader.Builder<UnannotatedConfig> builder =
                 Konfig.builder(UnannotatedConfig.class);
-        builder.property.file(TestResources.path("/config/properties/unannotated.properties"));
-        UnannotatedConfig config = builder.build().load();
+        UnannotatedConfig config = builder.build()
+                .file(TestResources.path("/config/properties/unannotated.properties"))
+                .load();
 
         assertEquals("loaded", config.name);
     }
@@ -42,8 +40,8 @@ class PropertiesTest {
     void mapsNestedPropertyKeysUsingConfiguredDelimiter() throws Exception {
         Path file = TestResources.path("/config/properties/delimited.properties");
         KonfigLoader.Builder<ServerConfig> builder = Konfig.builder(ServerConfig.class);
-        builder.property.setDelimiter("/").file(file);
-        ServerConfig config = builder.build().load();
+        builder.property.setDelimiter("/");
+        ServerConfig config = builder.build().file(file).load();
 
         assertEquals(8080, config.server.port);
     }
@@ -52,9 +50,10 @@ class PropertiesTest {
     void loadsRecordArraysAndLists() throws Exception {
         KonfigLoader.Builder<CollectionConfig> builder =
                 Konfig.builder(CollectionConfig.class);
-        builder.property.file(TestResources.path("/config/properties/collections.properties"));
 
-        CollectionConfig config = builder.build().load();
+        CollectionConfig config = builder.build()
+                .file(TestResources.path("/config/properties/collections.properties"))
+                .load();
 
         assertArrayEquals(new int[] {80, 443}, config.server().ports());
         assertEquals(List.of(200, 404), config.server().codes());
@@ -65,9 +64,10 @@ class PropertiesTest {
     void loadsListOfPojoFromIndexedProperties() throws Exception {
         KonfigLoader.Builder<ServerListConfig> builder =
                 Konfig.builder(ServerListConfig.class);
-        builder.property.file(TestResources.path("/config/properties/server-list.properties"));
 
-        ServerListConfig config = builder.build().load();
+        ServerListConfig config = builder.build()
+                .file(TestResources.path("/config/properties/server-list.properties"))
+                .load();
 
         assertEquals(List.of(new ServerItem("first", 8080), new ServerItem("second", 9090)), config.servers());
     }
@@ -81,15 +81,11 @@ class PropertiesTest {
 
         KonfigLoader.Builder<CombinedConfig> environmentLastBuilder =
                 Konfig.builder(CombinedConfig.class);
-        environmentLastBuilder.property.property(properties);
-        environmentLastBuilder.env.prefix("");
-        CombinedConfig environmentLast = environmentLastBuilder.build().load();
+        CombinedConfig environmentLast = environmentLastBuilder.build().properties(properties).env("").load();
 
         KonfigLoader.Builder<CombinedConfig> propertiesLastBuilder =
                 Konfig.builder(CombinedConfig.class);
-        propertiesLastBuilder.env.prefix("");
-        propertiesLastBuilder.property.property(properties);
-        CombinedConfig propertiesLast = propertiesLastBuilder.build().load();
+        CombinedConfig propertiesLast = propertiesLastBuilder.build().env("").properties(properties).load();
 
         assertEquals(path, environmentLast.path);
         assertEquals("from-properties", propertiesLast.path);
@@ -101,8 +97,8 @@ class PropertiesTest {
         assumeTrue(path != null);
 
         KonfigLoader.Builder<CombinedConfig> builder = Konfig.builder(CombinedConfig.class);
-        builder.env.setDelimiter("::").setLocator(NamingLocator.of(name -> name.toUpperCase())).prefix("");
-        CombinedConfig config = builder.build().load();
+        builder.env.setDelimiter("::").setLocator(NamingLocator.of(name -> name.toUpperCase()));
+        CombinedConfig config = builder.build().env("").load();
 
         assertEquals(path, config.path);
     }
