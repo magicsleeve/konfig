@@ -14,7 +14,7 @@
     <dependency>
       <groupId>io.github.magicsleeve</groupId>
       <artifactId>konfig-runtime</artifactId>
-      <version>0.1.0-SNAPSHOT</version>
+      <version>0.0.1</version>
     </dependency>
   </dependencies>
   <build>
@@ -27,7 +27,7 @@
       <plugin>
         <groupId>io.github.magicsleeve</groupId>
         <artifactId>konfig-maven-plugin</artifactId>
-        <version>0.1.0-SNAPSHOT</version>
+        <version>0.0.1</version>
         <extensions>true</extensions>
         <configuration>
           <specSourceDirectory>${project.basedir}/src/main/java</specSourceDirectory>

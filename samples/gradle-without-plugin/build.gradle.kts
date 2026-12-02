@@ -11,7 +11,7 @@ repositories {
 }
 
 dependencies {
-    implementation("io.github.magicsleeve:konfig-runtime:0.1.0-SNAPSHOT")
+    implementation("io.github.magicsleeve:konfig-runtime:0.0.1")
 }
 
 java {

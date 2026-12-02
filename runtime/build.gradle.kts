@@ -17,13 +17,3 @@ dependencies {
 tasks.test {
     useJUnitPlatform()
 }
-
-publishing {
-    publications {
-        create<MavenPublication>("runtime") {
-            groupId = "io.github.magicsleeve"
-            artifactId = "konfig-runtime"
-            from(components["java"])
-        }
-    }
-}

@@ -26,7 +26,7 @@ Konfig는 설정 템플릿을 기준으로 Java 설정 타입을 만들고, 런�
 ./gradlew build
 ```
 
-모듈별 산출물은 `runtime/build/libs`, `plugins/gradle/build/libs`, `plugins/maven/build/libs`에 생성됩니다. 샘플 프로젝트는 `samples/gradle`, `samples/maven`, `samples/gradle-without-plugin`에 있습니다. 현재 버전은 `0.1.0-SNAPSHOT`이며, Gradle 설정에는 Maven Central 또는 Gradle Plugin Portal 배포가 구성되어 있지 않습니다. 아래 설치 예시의 좌표는 게시된 최신 버전을 가리키지 않습니다. 외부 프로젝트에서 사용하려면 모듈을 로컬 또는 사내 Maven 저장소에 게시하고, Gradle 플러그인도 해당 빌드에서 사용할 수 있도록 설정해야 합니다.
+모듈별 산출물은 `runtime/build/libs`, `plugins/gradle/build/libs`, `plugins/maven/build/libs`에 생성됩니다. 샘플 프로젝트는 `samples/gradle`, `samples/maven`, `samples/gradle-without-plugin`에 있습니다. 현재 버전은 `0.0.1`입니다.
 
 샘플은 사용 방식별로 나뉩니다. 플러그인을 쓰는 `samples/gradle`·`samples/maven`에는 타입 지정과 자동 생성(Map 반환 포함) 케이스가, `samples/gradle-without-plugin`에는 플러그인 없이 타입을 지정해 읽는 케이스가 있습니다. 케이스별 설정 항목과 실행 방법은 [samples/README.md](samples/README.md)에 정리했습니다.
 
@@ -42,7 +42,7 @@ Konfig는 설정 템플릿을 기준으로 Java 설정 타입을 만들고, 런�
 
 ## 설치
 
-원격 저장소 배포 설정은 아직 없습니다. `runtime` 모듈(`io.github.magicsleeve:konfig-runtime`)이 런타임 API와 코드 생성기를 제공합니다. Gradle은 `src/konfig/java`와 main source tree에서 Spec을 찾아 선행 컴파일합니다. Maven 플러그인의 기본 Spec 경로는 `src/konfig/java`이며, `specSourceDirectory`와 `specResourceDirectory`로 바꿀 수 있습니다.
+runtime은 Maven Central(`io.github.magicsleeve:konfig-runtime`), Gradle 플러그인은 Gradle Plugin Portal(`io.github.magicsleeve.konfig`)에 배포합니다. Maven 플러그인은 아직 배포하지 않으므로 로컬에 게시해서 사용합니다. `runtime` 모듈(`io.github.magicsleeve:konfig-runtime`)이 런타임 API와 코드 생성기를 제공합니다. Gradle은 `src/konfig/java`와 main source tree에서 Spec을 찾아 선행 컴파일합니다. Maven 플러그인의 기본 Spec 경로는 `src/konfig/java`이며, `specSourceDirectory`와 `specResourceDirectory`로 바꿀 수 있습니다.
 
 ### Gradle
 
@@ -52,11 +52,11 @@ Konfig는 설정 템플릿을 기준으로 Java 설정 타입을 만들고, 런�
 
 ```kotlin
 plugins {
-    id("io.github.magicsleeve.konfig")
+    id("io.github.magicsleeve.konfig") version "0.0.1"
 }
 
 dependencies {
-    implementation("io.github.magicsleeve:konfig-runtime:<version>")
+    implementation("io.github.magicsleeve:konfig-runtime:0.0.1")
 }
 ```
 
@@ -444,3 +444,27 @@ record PaymentConfig(Map<String, Double> fees) {
 ```
 
 원시 `List`와 와일드카드 요소 타입은 지원하지 않습니다. 생성 record는 Map 속성을 만들지 않습니다. 템플릿으로 정의한 설정을 최상위 `Map<String, Object>` 반환값으로 받는 것은 지원합니다.
+
+## 배포
+
+| 산출물 | 저장소 | 태스크 |
+| --- | --- | --- |
+| `io.github.magicsleeve:konfig-runtime` | Maven Central | `./gradlew :runtime:publishAndReleaseToMavenCentral` |
+| `io.github.magicsleeve.konfig` (`io.github.magicsleeve:konfig-gradle-plugin`) | Gradle Plugin Portal | `./gradlew :plugins:konfig-gradle-plugin:publishPlugins` |
+
+Gradle Plugin Portal은 SNAPSHOT 버전을 받지 않으므로 정식 버전으로 배포합니다. Gradle 플러그인이 runtime에 의존하므로 runtime을 먼저 배포합니다. 인증 정보는 `~/.gradle/gradle.properties`나 `ORG_GRADLE_PROJECT_<이름>` 환경 변수로 넘깁니다.
+
+```properties
+mavenCentralUsername=<Central Portal 사용자 토큰 이름>
+mavenCentralPassword=<Central Portal 사용자 토큰 비밀번호>
+signingInMemoryKey=<ASCII armor 형식 GPG 비밀 키>
+signingInMemoryKeyPassword=<GPG 키 비밀번호>
+gradle.publish.key=<Plugin Portal API key>
+gradle.publish.secret=<Plugin Portal API secret>
+```
+
+`signingInMemoryKey`가 있을 때만 서명합니다. Maven Central 정식 배포에는 서명이 필요합니다.
+
+## 라이선스
+
+[MIT](LICENSE)

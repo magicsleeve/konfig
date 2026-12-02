@@ -508,7 +508,9 @@ record Server(
 
 - 잠정 결정: 배포 좌표는 `io.github.magicsleeve:konfig-runtime`, `io.github.magicsleeve:konfig-maven-plugin`이다. Gradle·Maven 플러그인이 모두 이 runtime 좌표에 의존하므로 `maven-publish` publication에 이 좌표를 지정했다
 - 결정: 원격 저장소(`github.com/magicsleeve/konfig`)에 맞춰 groupId와 Java 패키지를 `io.github.emuggie`에서 GitHub 계정으로 네임스페이스를 확인할 수 있는 `io.github.magicsleeve`로 바꿨다. Gradle 플러그인 id는 `io.github.magicsleeve.konfig`이다
-- Gradle 프로젝트 자체의 group(`io.github.magicsleeve.konfig`)과 모듈 이름(`runtime`)은 publication 좌표와 다르다. 맞출지, 원격 저장소(Maven Central 등)와 Gradle Plugin Portal 배포 설정을 언제 추가할지 결정 필요
+- 결정: 첫 배포 버전은 `0.0.1`, 라이선스는 MIT. Gradle Plugin Portal이 SNAPSHOT을 받지 않으므로 정식 버전으로 배포한다
+- 결정: runtime은 `com.vanniktech.maven.publish`로 Maven Central Portal에, Gradle 플러그인은 `com.gradle.plugin-publish`로 Plugin Portal에 배포한다. Maven 플러그인은 검증이 끝날 때까지 배포하지 않는다
+- 결정: 프로젝트 group을 `io.github.magicsleeve`로 맞추고 Gradle 플러그인 프로젝트 이름을 `konfig-gradle-plugin`으로 바꿔 산출물 좌표를 `io.github.magicsleeve:konfig-gradle-plugin`으로 했다. runtime 배포 설정은 TestKit 테스트가 runtime 프로젝트를 직접 포함하므로 루트 빌드에서 적용한다
 
 ### 4.7 Maven 플러그인
 
