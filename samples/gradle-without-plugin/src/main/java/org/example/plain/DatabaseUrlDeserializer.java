@@ -1,7 +1,7 @@
 package org.example.plain;
 
 import com.fasterxml.jackson.databind.JsonNode;
-import io.github.emuggie.konfig.deserializer.JsonDeserializer;
+import io.github.magicsleeve.konfig.deserializer.JsonDeserializer;
 import java.net.URI;
 
 public final class DatabaseUrlDeserializer implements JsonDeserializer<AppConfig.Database> {

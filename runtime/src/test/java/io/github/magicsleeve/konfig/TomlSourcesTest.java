@@ -1,0 +1,40 @@
+package io.github.magicsleeve.konfig;
+
+import io.github.magicsleeve.konfig.schema.TemplateObject;
+import java.util.List;
+import org.junit.jupiter.api.Test;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+
+class TomlSourcesTest {
+
+    @Test
+    void parsesNestedTomlTablesInTemplates() throws Exception {
+        var schema = Konfig.builder().template("templates/toml/server.toml").build().loadTemplateSchema();
+
+        assertInstanceOf(TemplateObject.class, schema.formatRoots().get("TOML").fields().get("server"));
+    }
+
+    @Test
+    void loadsNestedTomlTablesAndArrays() throws Exception {
+        KonfigLoader.Builder<ServerConfig> builder = Konfig.builder(ServerConfig.class);
+        builder.template("templates/toml/server.toml");
+
+        ServerConfig config = builder.build().toml("""
+                [server]
+                host = "example.com"
+                port = 9090
+                tags = ["x", "y"]
+                """).build();
+
+        assertEquals("example.com", config.server().host());
+        assertEquals(9090, config.server().port());
+        assertEquals(List.of("x", "y"), config.server().tags());
+    }
+
+    record ServerConfig(Server server) {
+    }
+
+    record Server(String host, int port, List<String> tags) {
+    }
+}

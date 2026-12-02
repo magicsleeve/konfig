@@ -12,8 +12,8 @@ dependencies {
 gradlePlugin {
     plugins {
         create("konfig") {
-            id = "io.github.emuggie.konfig"
-            implementationClass = "io.github.emuggie.konfig.gradle.KonfigGradlePlugin"
+            id = "io.github.magicsleeve.konfig"
+            implementationClass = "io.github.magicsleeve.konfig.gradle.KonfigGradlePlugin"
         }
     }
 }

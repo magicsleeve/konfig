@@ -1,8 +1,8 @@
 package org.example.declared;
 
-import io.github.emuggie.konfig.Konfig;
-import io.github.emuggie.konfig.KonfigLoader;
-import io.github.emuggie.konfig.locator.KebabCaseLocator;
+import io.github.magicsleeve.konfig.Konfig;
+import io.github.magicsleeve.konfig.KonfigLoader;
+import io.github.magicsleeve.konfig.locator.KebabCaseLocator;
 
 @Konfig.Configuration
 public class AppSpec {

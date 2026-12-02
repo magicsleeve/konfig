@@ -21,7 +21,7 @@ tasks.test {
 publishing {
     publications {
         create<MavenPublication>("runtime") {
-            groupId = "io.github.emuggie"
+            groupId = "io.github.magicsleeve"
             artifactId = "konfig-runtime"
             from(components["java"])
         }

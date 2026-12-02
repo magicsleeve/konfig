@@ -1,5 +1,5 @@
 plugins {
-    id("io.github.emuggie.konfig")
+    id("io.github.magicsleeve.konfig")
     application
 }
 
@@ -12,7 +12,7 @@ repositories {
 }
 
 dependencies {
-    implementation("io.github.emuggie:konfig-runtime:0.1.0-SNAPSHOT")
+    implementation("io.github.magicsleeve:konfig-runtime:0.1.0-SNAPSHOT")
 }
 
 java {

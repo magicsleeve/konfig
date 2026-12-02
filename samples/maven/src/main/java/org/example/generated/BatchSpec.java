@@ -1,7 +1,7 @@
 package org.example.generated;
 
-import io.github.emuggie.konfig.Konfig;
-import io.github.emuggie.konfig.KonfigLoader;
+import io.github.magicsleeve.konfig.Konfig;
+import io.github.magicsleeve.konfig.KonfigLoader;
 import java.util.Map;
 
 @Konfig.Configuration

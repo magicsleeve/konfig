@@ -29,7 +29,7 @@ tasks.processResources {
 publishing {
     publications {
         create<MavenPublication>("mavenPlugin") {
-            groupId = "io.github.emuggie"
+            groupId = "io.github.magicsleeve"
             artifactId = "konfig-maven-plugin"
             from(components["java"])
             pom {

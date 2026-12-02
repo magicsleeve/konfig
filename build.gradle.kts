@@ -3,7 +3,7 @@ plugins {
 }
 
 allprojects {
-    group = "io.github.emuggie.konfig"
+    group = "io.github.magicsleeve.konfig"
     version = "0.1.0-SNAPSHOT"
 }
 

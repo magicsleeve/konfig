@@ -1,6 +1,6 @@
 package org.example.plain;
 
-import io.github.emuggie.konfig.Konfig;
+import io.github.magicsleeve.konfig.Konfig;
 import java.time.LocalDate;
 
 public record AppConfig(

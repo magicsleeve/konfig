@@ -42,21 +42,21 @@ Konfig는 설정 템플릿을 기준으로 Java 설정 타입을 만들고, 런�
 
 ## 설치
 
-원격 저장소 배포 설정은 아직 없습니다. `runtime` 모듈(`io.github.emuggie:konfig-runtime`)이 런타임 API와 코드 생성기를 제공합니다. Gradle은 `src/konfig/java`와 main source tree에서 Spec을 찾아 선행 컴파일합니다. Maven 플러그인의 기본 Spec 경로는 `src/konfig/java`이며, `specSourceDirectory`와 `specResourceDirectory`로 바꿀 수 있습니다.
+원격 저장소 배포 설정은 아직 없습니다. `runtime` 모듈(`io.github.magicsleeve:konfig-runtime`)이 런타임 API와 코드 생성기를 제공합니다. Gradle은 `src/konfig/java`와 main source tree에서 Spec을 찾아 선행 컴파일합니다. Maven 플러그인의 기본 Spec 경로는 `src/konfig/java`이며, `specSourceDirectory`와 `specResourceDirectory`로 바꿀 수 있습니다.
 
 ### Gradle
 
-`plugins/gradle` 모듈의 `io.github.emuggie.konfig` 플러그인을 적용합니다. Gradle 플러그인은 `src/main/java`에서 `@Konfig.Configuration`이 붙은 Spec을 자동으로 찾아 먼저 컴파일하므로, main 클래스와 Spec을 같은 소스 디렉터리에 둘 수 있습니다. 기존처럼 `src/konfig/java`에 Spec을 분리해 두는 구성도 지원합니다.
+`plugins/gradle` 모듈의 `io.github.magicsleeve.konfig` 플러그인을 적용합니다. Gradle 플러그인은 `src/main/java`에서 `@Konfig.Configuration`이 붙은 Spec을 자동으로 찾아 먼저 컴파일하므로, main 클래스와 Spec을 같은 소스 디렉터리에 둘 수 있습니다. 기존처럼 `src/konfig/java`에 Spec을 분리해 두는 구성도 지원합니다.
 
 플러그인은 `compileKonfigJava` → `generateKonfigSources` → `compileJava` 순서로 동작합니다. `generateKonfigSources`가 컴파일된 Spec을 실행해 템플릿을 검증하고, record와 접근자를 `build/generated/sources/konfig/java/main`에 생성합니다. 템플릿이나 Spec이 바뀌지 않으면 이 태스크는 건너뜁니다. annotation processor는 사용하지 않습니다.
 
 ```kotlin
 plugins {
-    id("io.github.emuggie.konfig")
+    id("io.github.magicsleeve.konfig")
 }
 
 dependencies {
-    implementation("io.github.emuggie:konfig-runtime:<version>")
+    implementation("io.github.magicsleeve:konfig-runtime:<version>")
 }
 ```
 
@@ -67,7 +67,7 @@ dependencies {
 ```xml
 <dependencies>
   <dependency>
-    <groupId>io.github.emuggie</groupId>
+    <groupId>io.github.magicsleeve</groupId>
     <artifactId>konfig-runtime</artifactId>
     <version><!-- version --></version>
   </dependency>
@@ -76,7 +76,7 @@ dependencies {
 <build>
   <plugins>
     <plugin>
-      <groupId>io.github.emuggie</groupId>
+      <groupId>io.github.magicsleeve</groupId>
       <artifactId>konfig-maven-plugin</artifactId>
       <version><!-- version --></version>
       <extensions>true</extensions>
@@ -97,7 +97,7 @@ dependencies {
 ```java
 package com.example;
 
-import io.github.emuggie.konfig.Konfig;
+import io.github.magicsleeve.konfig.Konfig;
 
 @Konfig.Configuration
 public class AppSpec {
@@ -147,7 +147,7 @@ AppConfig config = AppSpec.appConfig()
 package com.example;
 
 import com.example.konfig.AppSpec;
-import io.github.emuggie.konfig.Konfig;
+import io.github.magicsleeve.konfig.Konfig;
 
 public class Application {
     public static void main(String[] args) throws Exception {
@@ -177,9 +177,9 @@ package com.example.konfig;
 public final class AppSpec {
     private static final com.example.AppSpec SPEC = new com.example.AppSpec();
 
-    public static io.github.emuggie.konfig.KonfigLoader<com.example.konfig.AppConfig> appConfig()
+    public static io.github.magicsleeve.konfig.KonfigLoader<com.example.konfig.AppConfig> appConfig()
             throws java.io.IOException, java.lang.ReflectiveOperationException {
-        return io.github.emuggie.konfig.Konfig.getLoader(
+        return io.github.magicsleeve.konfig.Konfig.getLoader(
                 com.example.AppSpec.class, "appConfig", com.example.konfig.AppConfig.class,
                 SPEC.appConfig(), true);
     }
@@ -383,7 +383,7 @@ Spec이 구체적인 설정 타입을 반환하면 기본 Hibernate Validator가
 ```java
 package com.example;
 
-import io.github.emuggie.konfig.Konfig;
+import io.github.magicsleeve.konfig.Konfig;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 

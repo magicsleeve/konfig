@@ -1,9 +1,9 @@
 package org.example.plain;
 
-import io.github.emuggie.konfig.Konfig;
-import io.github.emuggie.konfig.KonfigLoader;
-import io.github.emuggie.konfig.locator.KebabCaseLocator;
-import io.github.emuggie.konfig.schema.KonfigCompatibilityException;
+import io.github.magicsleeve.konfig.Konfig;
+import io.github.magicsleeve.konfig.KonfigLoader;
+import io.github.magicsleeve.konfig.locator.KebabCaseLocator;
+import io.github.magicsleeve.konfig.schema.KonfigCompatibilityException;
 
 public class PlainMain {
 

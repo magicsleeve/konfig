@@ -97,7 +97,7 @@ AppConfig config = com.example.konfig.MySpec.appConfig()
 
 ### 2.1 Konfig.Configuration 어노테이션
 
-- `io.github.emuggie.konfig.Konfig.Configuration` — `@interface`
+- `io.github.magicsleeve.konfig.Konfig.Configuration` — `@interface`
 - `@Retention(RUNTIME)`, `@Target({TYPE, METHOD})`
 - 어노테이션 속성에는 템플릿 경로를 두지 않는다 — 모든 설정은 메서드가 반환하는 `KonfigLoader` 객체에 담긴다
 - `basePackage`: 생성 record의 패키지. 기본값 `""`는 미지정을 뜻한다(어노테이션 속성은 `null`을 기본값으로 둘 수 없다)
@@ -163,11 +163,11 @@ AppConfig overridden = com.example.konfig.AppSpec.appConfig().file("config/overr
 - 사용자 Gradle 설정:
   ```kotlin
   plugins {
-      id("io.github.emuggie.konfig")
+      id("io.github.magicsleeve.konfig")
   }
 
   dependencies {
-      implementation("io.github.emuggie:konfig-runtime:x.x.x")
+      implementation("io.github.magicsleeve:konfig-runtime:x.x.x")
   }
   ```
   플러그인은 `src/konfig/java`와 main source tree에서 발견한 Spec을 main 컴파일 전에 컴파일하며, main source tree의 다른 타입을 Spec이 참조할 수 있도록 sourcepath를 설정한다. konfig 출력은 main의 compile/runtime classpath에 포함된다
@@ -493,7 +493,7 @@ record Server(
 
 ### 4.4 :plugins:gradle 모듈 (Phase 3)
 
-- **구현 완료 범위**: `io.github.emuggie.konfig` 플러그인이 `konfig` source set 및 main Spec 선행 컴파일과 코드 생성 순서를 설정
+- **구현 완료 범위**: `io.github.magicsleeve.konfig` 플러그인이 `konfig` source set 및 main Spec 선행 컴파일과 코드 생성 순서를 설정
 - 결정: 생성은 `generateKonfigSources` 태스크로 옮긴다(2.10). 검증을 별도 `checkKonfig` 태스크로 분리할지는 미결
 
 ### 4.5 런타임 레지스트리 후속 결정
@@ -506,8 +506,9 @@ record Server(
 
 ### 4.6 배포 좌표 정합성
 
-- 잠정 결정: 배포 좌표는 `io.github.emuggie:konfig-runtime`, `io.github.emuggie:konfig-maven-plugin`이다. Gradle·Maven 플러그인이 모두 이 runtime 좌표에 의존하므로 `maven-publish` publication에 이 좌표를 지정했다
-- Gradle 프로젝트 자체의 group(`io.github.emuggie.konfig`)과 모듈 이름(`runtime`)은 publication 좌표와 다르다. 맞출지, 원격 저장소(Maven Central 등)와 Gradle Plugin Portal 배포 설정을 언제 추가할지 결정 필요
+- 잠정 결정: 배포 좌표는 `io.github.magicsleeve:konfig-runtime`, `io.github.magicsleeve:konfig-maven-plugin`이다. Gradle·Maven 플러그인이 모두 이 runtime 좌표에 의존하므로 `maven-publish` publication에 이 좌표를 지정했다
+- 결정: 원격 저장소(`github.com/magicsleeve/konfig`)에 맞춰 groupId와 Java 패키지를 `io.github.emuggie`에서 GitHub 계정으로 네임스페이스를 확인할 수 있는 `io.github.magicsleeve`로 바꿨다. Gradle 플러그인 id는 `io.github.magicsleeve.konfig`이다
+- Gradle 프로젝트 자체의 group(`io.github.magicsleeve.konfig`)과 모듈 이름(`runtime`)은 publication 좌표와 다르다. 맞출지, 원격 저장소(Maven Central 등)와 Gradle Plugin Portal 배포 설정을 언제 추가할지 결정 필요
 
 ### 4.7 Maven 플러그인
 

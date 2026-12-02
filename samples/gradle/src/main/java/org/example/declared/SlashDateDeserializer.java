@@ -1,7 +1,7 @@
 package org.example.declared;
 
 import com.fasterxml.jackson.databind.JsonNode;
-import io.github.emuggie.konfig.deserializer.YamlDeserializer;
+import io.github.magicsleeve.konfig.deserializer.YamlDeserializer;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 
